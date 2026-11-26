@@ -57,6 +57,11 @@ pub struct Status {
 
 mod util;
 
+// Not used yet; `Slots` will use it.
+#[cfg(feature = "managed")]
+#[allow(dead_code)]
+mod waiters;
+
 /// This only exists to show the deprecation warning of `rt_async-std_1`
 #[cfg(feature = "rt_async-std_1")]
 #[deprecated(
