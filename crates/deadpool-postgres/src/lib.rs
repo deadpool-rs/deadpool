@@ -67,6 +67,11 @@ deadpool::managed_reexports!(
     ConfigError
 );
 
+#[cfg(all(feature = "log", not(feature = "tracing")))]
+use log::warn;
+#[cfg(feature = "tracing")]
+use tracing::warn;
+
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// Type alias for [`Object`]
@@ -154,14 +159,16 @@ impl managed::Manager for Manager {
 
     async fn recycle(&self, client: &mut ClientWrapper, _: &Metrics) -> RecycleResult {
         if client.is_closed() {
-            tracing::warn!(target: "deadpool.postgres", "Connection could not be recycled: Connection closed");
+            #[cfg(any(feature = "tracing", feature = "log"))]
+            warn!(target: "deadpool.postgres", "Connection could not be recycled: Connection closed");
             return Err(RecycleError::message("Connection closed"));
         }
         match self.config.recycling_method.query() {
             Some(sql) => match client.simple_query(sql).await {
                 Ok(_) => Ok(()),
                 Err(e) => {
-                    tracing::warn!(target: "deadpool.postgres", "Connection could not be recycled: {}", e);
+                    #[cfg(any(feature = "tracing", feature = "log"))]
+                    warn!(target: "deadpool.postgres", "Connection could not be recycled: {}", e);
                     Err(e.into())
                 }
             },
@@ -219,9 +226,12 @@ where
             let fut = pg_config.connect(tls);
             let (client, connection) = fut.await?;
             let conn_task = spawn(async move {
+                #[cfg(any(feature = "tracing", feature = "log"))]
                 if let Err(e) = connection.await {
-                    tracing::warn!(target: "deadpool.postgres", "Connection error: {}", e);
+                    warn!(target: "deadpool.postgres", "Connection error: {}", e);
                 }
+                #[cfg(not(any(feature = "tracing", feature = "log")))]
+                let _ = connection.await;
             });
             Ok((client, conn_task))
         })
