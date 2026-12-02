@@ -9,7 +9,7 @@ local crate = std.extVar("crate");
 // track the pinned version.
 local actions = {
   "actions/checkout": { sha: "3d3c42e5aac5ba805825da76410c181273ba90b1", version: "v7.0.1" },
-  "dtolnay/rust-toolchain": { sha: "6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772", version: "v1" },
+  "dtolnay/rust-toolchain": { sha: "683b588c487a69d01f6c6ddf40f036ff682cc2c8", version: "v1" },
   "dcarbone/install-jq-action": { sha: "4fcb5062d7ce9bc4382d1a352d19ba3ba2c317c1", version: "v4.0.1" },
   "dcarbone/install-yq-action": { sha: "4075b4dca348d74bd83f2bf82d30f25d7c54539b", version: "v1.3.1" },
 };
