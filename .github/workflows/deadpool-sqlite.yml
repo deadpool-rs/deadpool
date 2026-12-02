@@ -68,8 +68,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           components: rustc,rust-std,cargo
-          toolchain: "1.95"
-      - run: ../../tools/cargo-update-minimal-versions.sh 1.95
+          toolchain: "1.89"
+      - run: ../../tools/cargo-update-minimal-versions.sh 1.89
       - run: cargo check --features serde,tracing,rt_tokio_1,rt_async-std_1
   rustdoc:
     name: Doc

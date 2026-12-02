@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Lower MSRV to `1.89` to match the one of `rusqlite`
 - Update `rusqlite` dependency to version `0.43`
 - Re-export `rusqlite` features:
   - `codec`
