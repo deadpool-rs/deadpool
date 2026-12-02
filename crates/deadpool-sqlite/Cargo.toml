@@ -35,6 +35,7 @@ bundled-sqlcipher-vendored-openssl = [
 ]
 bundled-windows = ["rusqlite/bundled-windows"]
 cache = ["rusqlite/cache"]
+codec = ["rusqlite/codec"]
 collation = ["rusqlite/collation"]
 column_decltype = ["rusqlite/column_decltype"]
 column_metadata = ["rusqlite/column_metadata"]
@@ -60,6 +61,7 @@ sqlcipher = ["rusqlite/sqlcipher"]
 trace = ["rusqlite/trace"]
 unlock_notify = ["rusqlite/unlock_notify"]
 vtab = ["rusqlite/vtab"]
+wal = ["rusqlite/wal"]
 wasm32-wasi-vfs = ["rusqlite/wasm32-wasi-vfs"]
 window = ["rusqlite/window"]
 with-asan = ["rusqlite/with-asan"]
@@ -69,7 +71,7 @@ deadpool = { path = "../deadpool", version = "0.13.1", default-features = false,
     "managed",
 ] }
 deadpool-sync = { path = "../deadpool-sync", version = "0.2" }
-rusqlite = "0.40.0"
+rusqlite = "0.43.0"
 serde = { package = "serde", version = "1.0", features = [
     "derive",
 ], optional = true }
