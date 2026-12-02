@@ -1,6 +1,6 @@
 ARG TARGETARCH
-ARG RUST_VERSION=1.90
-ARG YQ_VERSION=4.46.1
+ARG RUST_VERSION=1.100
+ARG YQ_VERSION=4.54.3
 
 FROM mikefarah/yq:$YQ_VERSION AS yq
 FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04
