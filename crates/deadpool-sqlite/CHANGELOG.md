@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-02
+
 - Lower MSRV to `1.89` to match the one of `rusqlite`
 - Update `rusqlite` dependency to version `0.43`
 - Re-export `rusqlite` features:
@@ -108,7 +110,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - First release
 
 <!-- next-url -->
-[Unreleased]: https://github.com/deadpool-rs/deadpool/compare/deadpool-sqlite-v0.14.0...HEAD
+[Unreleased]: https://github.com/deadpool-rs/deadpool/compare/deadpool-sqlite-v0.15.0...HEAD
+[0.15.0]: https://github.com/deadpool-rs/deadpool/compare/deadpool-sqlite-v0.14.0...deadpool-sqlite-v0.15.0
 [0.14.0]: https://github.com/deadpool-rs/deadpool/compare/deadpool-sqlite-v0.13.0...deadpool-sqlite-v0.14.0
 [0.13.0]: https://github.com/deadpool-rs/deadpool/compare/deadpool-sqlite-v0.12.1...deadpool-sqlite-v0.13.0
 [0.12.1]: https://github.com/deadpool-rs/deadpool/compare/deadpool-sqlite-v0.12.0...deadpool-sqlite-v0.12.1

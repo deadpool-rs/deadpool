@@ -1,6 +1,6 @@
 [package]
 name = "deadpool-postgres"
-version = "0.14.2"
+version = "0.15.0"
 edition = "2024"
 rust-version = "1.85"
 authors = ["Michael P. Jung <michael.jung@terreon.de>"]
