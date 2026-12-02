@@ -39,7 +39,7 @@ bytes = "1.10.1"
 deadpool = { path = "../deadpool", version = "0.13.1", default-features = false, features = [
     "managed",
 ] }
-libsql = { version = "0.9.18", default-features = false }
+libsql = { version = "0.10.0", default-features = false }
 serde = { package = "serde", version = "1.0.103", features = [
     "derive",
 ], optional = true }

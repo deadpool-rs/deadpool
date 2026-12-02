@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Update `libsql` dependency to version `0.10`
+
 ## [0.1.1] - 2026-08-26
 
 - Bump up MSRV to `1.85` and Rust edition to `2024`
