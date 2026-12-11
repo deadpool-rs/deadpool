@@ -32,7 +32,7 @@ services:
 
   postgres:
     # https://hub.docker.com/_/postgres
-    image: postgres:17-alpine
+    image: docker.io/library/postgres:17-alpine
     volumes:
       - postgres-data:/var/lib/postgresql/data
     env_file:
@@ -40,19 +40,19 @@ services:
 
   redis:
     # https://hub.docker.com/_/redis/tags
-    image: redis:7.4-alpine
+    image: docker.io/library/redis:7.4-alpine
     volumes:
       - redis-data:/data
 
   redis-cluster:
     # https://hub.docker.com/r/grokzen/redis-cluster
-    image: grokzen/redis-cluster:7.0.15
+    image: docker.io/grokzen/redis-cluster:7.0.15
     volumes:
       - redis-cluster-data:/redis-data
 
   redis-sentinel:
     # https://hub.docker.com/r/bitnami/redis-sentinel
-    image: bitnami/redis-sentinel:latest
+    image: docker.io/bitnami/redis-sentinel:latest
     environment:
       ALLOW_EMPTY_PASSWORD: yes
     volumes:
@@ -60,14 +60,14 @@ services:
 
   rabbitmq:
     # https://hub.docker.com/_/rabbitmq
-    image: rabbitmq:4.0-alpine
+    image: docker.io/library/rabbitmq:4.0-alpine
     env_file:
       - rabbitmq.env
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
 
   memcached:
-    image: memcached:1.6
+    image: docker.io/library/memcached:1.6
 
 volumes:
   postgres-data:

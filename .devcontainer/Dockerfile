@@ -2,7 +2,7 @@ ARG TARGETARCH
 ARG RUST_VERSION=1.100
 ARG YQ_VERSION=4.54.3
 
-FROM mikefarah/yq:$YQ_VERSION AS yq
+FROM docker.io/mikefarah/yq:$YQ_VERSION AS yq
 FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04
 
 # Include lld linker to improve build times either by using environment variable
