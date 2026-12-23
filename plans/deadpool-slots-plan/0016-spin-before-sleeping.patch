@@ -1,0 +1,62 @@
+diff --git a/crates/deadpool/src/managed/slots.rs b/crates/deadpool/src/managed/slots.rs
+index 1e8e073..383c01a 100644
+--- a/crates/deadpool/src/managed/slots.rs
++++ b/crates/deadpool/src/managed/slots.rs
+@@ -49,7 +49,7 @@ use std::{
+     ops::{Deref, DerefMut},
+     pin::Pin,
+     sync::{
+-        Arc, Mutex, MutexGuard, PoisonError,
++        Arc, Mutex, MutexGuard, PoisonError, TryLockError,
+         atomic::{AtomicBool, Ordering},
+     },
+     task::{Context, Poll, Waker},
+@@ -207,11 +207,47 @@ impl<T> Slots<T> {
+ 
+     fn lock(&self) -> StateGuard<'_, T> {
+         StateGuard {
+-            state: self.state.lock().unwrap(),
++            state: self.lock_state(),
+             queued: &self.queued,
+         }
+     }
+ 
++    #[inline]
++    fn lock_state(&self) -> MutexGuard<'_, State<T>> {
++        match self.state.try_lock() {
++            Ok(guard) => guard,
++            Err(_) => self.lock_state_contended(),
++        }
++    }
++
++    /// Locks the state, spinning for a short while before the thread is
++    /// put to sleep.
++    ///
++    /// The critical sections are short, but under heavy contention the
++    /// short spin of `Mutex::lock` mostly fails. Every failure costs a
++    /// `futex` syscall to sleep and another one to be woken, and all of
++    /// them go through the kernel's lock for this one futex address: 80 %
++    /// of the CPU time in the 32/128 benchmark on a 48 thread server.
++    ///
++    /// A few `try_lock` attempts with a doubling pause in between (1 to 16
++    /// spin loop hints) were the best compromise in measurements. Longer
++    /// spinning helps when many tasks wait for few objects, but costs as
++    /// much where the lock is busy and nobody waits (32 tasks, 32 objects).
++    #[cold]
++    fn lock_state_contended(&self) -> MutexGuard<'_, State<T>> {
++        for shift in 0..5 {
++            for _ in 0..1 << shift {
++                std::hint::spin_loop();
++            }
++            match self.state.try_lock() {
++                Ok(guard) => return guard,
++                Err(TryLockError::WouldBlock) => {}
++                Err(TryLockError::Poisoned(_)) => break,
++            }
++        }
++        self.state.lock().unwrap()
++    }
++
+     /// Whether tasks are most likely queued. See [`Slots::queued`].
+     pub(crate) fn has_waiters(&self) -> bool {
+         self.queued.load(Ordering::Relaxed)

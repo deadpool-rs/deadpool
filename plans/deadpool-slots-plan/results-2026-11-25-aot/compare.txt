@@ -1,0 +1,68 @@
+runs:
+  r0 deadpool-protoboxed wall  61.9s  own 15.5 cores  foreign  2.37 cores  quiet start: True  <-- disturbed, excluded
+  r0 deadpool-aot     wall  59.8s  own 16.3 cores  foreign   1.3 cores  quiet start: True
+  r0 deadpool-aot32   wall  61.3s  own 16.4 cores  foreign  -0.1 cores  quiet start: True
+  r0 deadpool-aot32c  wall  60.9s  own 16.4 cores  foreign -0.36 cores  quiet start: True
+  r1 deadpool-aot     wall  61.7s  own 16.7 cores  foreign -0.37 cores  quiet start: True
+  r1 deadpool-aot32   wall  60.2s  own 16.7 cores  foreign -0.47 cores  quiet start: True
+  r1 deadpool-aot32c  wall  61.4s  own 16.5 cores  foreign -0.46 cores  quiet start: True
+  r1 deadpool-protoboxed wall  58.9s  own 16.5 cores  foreign -0.57 cores  quiet start: True
+  r2 deadpool-aot32   wall  61.5s  own 16.6 cores  foreign -0.47 cores  quiet start: True
+  r2 deadpool-aot32c  wall  58.5s  own 16.8 cores  foreign -0.52 cores  quiet start: True
+  r2 deadpool-protoboxed wall  57.3s  own 16.8 cores  foreign -0.56 cores  quiet start: True
+  r2 deadpool-aot     wall  63.5s  own 16.4 cores  foreign -0.51 cores  quiet start: True
+
+median ops/s in millions (all iterations of the undisturbed rounds), [per-round medians]
+
+pool_size=1, workers=1
+  deadpool-protoboxed  22.31    +0.0% vs protoboxed   [22.32 22.31]
+  deadpool-aot      21.92    -1.7% vs protoboxed   [21.95 21.84 22.04]
+  deadpool-aot32    22.05    -1.2% vs protoboxed   [22.05 21.95 22.18]
+  deadpool-aot32c   22.18    -0.6% vs protoboxed   [22.59 22.52 19.03]
+
+pool_size=8, workers=8
+  deadpool-protoboxed   3.57    +0.0% vs protoboxed   [ 3.27  3.89]
+  deadpool-aot       3.40    -4.9% vs protoboxed   [ 3.53  3.44  3.10]
+  deadpool-aot32     2.98   -16.7% vs protoboxed   [ 3.18  2.98  2.94]
+  deadpool-aot32c    3.81    +6.5% vs protoboxed   [ 3.63  4.08  3.85]
+
+pool_size=32, workers=32
+  deadpool-protoboxed   1.66    +0.0% vs protoboxed   [ 1.67  1.66]
+  deadpool-aot       1.59    -3.7% vs protoboxed   [ 1.59  1.59  1.60]
+  deadpool-aot32     1.61    -3.0% vs protoboxed   [ 1.61  1.60  1.60]
+  deadpool-aot32c    1.65    -0.7% vs protoboxed   [ 1.60  1.62  1.70]
+
+pool_size=2, workers=8
+  deadpool-protoboxed   4.51    +0.0% vs protoboxed   [ 4.31  4.65]
+  deadpool-aot       4.32    -4.2% vs protoboxed   [ 4.67  4.29  3.99]
+  deadpool-aot32     4.43    -1.7% vs protoboxed   [ 4.21  4.52  4.47]
+  deadpool-aot32c    4.32    -4.1% vs protoboxed   [ 3.90  4.39  4.46]
+
+pool_size=8, workers=32
+  deadpool-protoboxed   1.77    +0.0% vs protoboxed   [ 1.75  1.83]
+  deadpool-aot       1.57   -11.3% vs protoboxed   [ 1.57  1.70  1.37]
+  deadpool-aot32     1.52   -14.0% vs protoboxed   [ 1.50  1.70  1.42]
+  deadpool-aot32c    1.55   -12.5% vs protoboxed   [ 1.59  1.30  1.72]
+
+pool_size=32, workers=128
+  deadpool-protoboxed   1.89    +0.0% vs protoboxed   [ 1.88  1.89]
+  deadpool-aot       1.64   -13.5% vs protoboxed   [ 1.64  1.63  1.64]
+  deadpool-aot32     1.70    -9.9% vs protoboxed   [ 1.69  1.70  1.70]
+  deadpool-aot32c    1.78    -5.7% vs protoboxed   [ 1.75  1.77  1.79]
+
+pool_size=16, workers=128
+  deadpool-protoboxed   0.74    +0.0% vs protoboxed   [ 0.75  0.74]
+  deadpool-aot       0.72    -3.7% vs protoboxed   [ 0.72  0.72  0.71]
+  deadpool-aot32     0.74    -0.7% vs protoboxed   [ 0.74  0.74  0.73]
+  deadpool-aot32c    0.73    -1.8% vs protoboxed   [ 0.73  0.73  0.73]
+
+relative to deadpool-protoboxed (median), one column per config
+                        1/1      8/8    32/32      2/8     8/32   32/128   16/128
+  deadpool-protoboxed      +0%      +0%      +0%      +0%      +0%      +0%      +0%
+  deadpool-aot          -2%      -5%      -4%      -4%     -11%     -13%      -4%
+  deadpool-aot32        -1%     -17%      -3%      -2%     -14%     -10%      -1%
+  deadpool-aot32c       -1%      +6%      -1%      -4%     -12%      -6%      -2%
+
+ready/stale queues (0004) vs single-lock Slots without them
+                        1/1      8/8    32/32      2/8     8/32   32/128   16/128
+  aot vs proto          -2%      -5%      -4%      -4%     -11%     -13%      -4%

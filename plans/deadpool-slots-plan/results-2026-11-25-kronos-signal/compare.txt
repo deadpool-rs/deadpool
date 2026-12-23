@@ -1,0 +1,108 @@
+runs:
+  r0 deadpool-next    wall 142.4s  own 13.8 cores  foreign -0.71 cores  quiet start: True
+  r0 deadpool-nextboxed wall 144.3s  own 13.7 cores  foreign -0.68 cores  quiet start: True
+  r0 deadpool-aotstatus wall 142.0s  own 19.3 cores  foreign -0.59 cores  quiet start: True
+  r0 deadpool-aotalignstatus wall 162.7s  own 18.0 cores  foreign -0.58 cores  quiet start: True
+  r0 deadpool-aotfast wall 164.0s  own 18.2 cores  foreign -0.61 cores  quiet start: True
+  r0 deadpool-aotsignal wall 134.7s  own 19.1 cores  foreign -0.64 cores  quiet start: True
+  r0 deadpool-aotsigfast wall 129.6s  own 17.2 cores  foreign -0.65 cores  quiet start: True
+  r0 deadpool-aotalignsigfast wall 120.9s  own 18.9 cores  foreign  -0.7 cores  quiet start: True
+  r1 deadpool-nextboxed wall 133.0s  own 14.3 cores  foreign -0.68 cores  quiet start: True
+  r1 deadpool-aotstatus wall 146.3s  own 18.7 cores  foreign -0.58 cores  quiet start: True
+  r1 deadpool-aotalignstatus wall 154.9s  own 19.0 cores  foreign -0.61 cores  quiet start: True
+  r1 deadpool-aotfast wall 156.5s  own 19.1 cores  foreign -0.63 cores  quiet start: True
+  r1 deadpool-aotsignal wall 129.5s  own 19.7 cores  foreign -0.63 cores  quiet start: True
+  r1 deadpool-aotsigfast wall 112.7s  own 19.1 cores  foreign  -0.7 cores  quiet start: True
+  r1 deadpool-aotalignsigfast wall 120.8s  own 18.8 cores  foreign -0.71 cores  quiet start: True
+  r1 deadpool-next    wall 142.4s  own 13.9 cores  foreign -0.69 cores  quiet start: True
+  r2 deadpool-aotstatus wall 140.8s  own 19.3 cores  foreign -0.59 cores  quiet start: True
+  r2 deadpool-aotalignstatus wall 153.6s  own 19.0 cores  foreign -0.61 cores  quiet start: True
+  r2 deadpool-aotfast wall 155.7s  own 19.3 cores  foreign -0.64 cores  quiet start: True
+  r2 deadpool-aotsignal wall 134.3s  own 19.0 cores  foreign -0.64 cores  quiet start: True
+  r2 deadpool-aotsigfast wall 113.1s  own 19.3 cores  foreign -0.72 cores  quiet start: True
+  r2 deadpool-aotalignsigfast wall 121.3s  own 18.8 cores  foreign  -0.7 cores  quiet start: True
+  r2 deadpool-next    wall 146.1s  own 13.8 cores  foreign -0.69 cores  quiet start: True
+  r2 deadpool-nextboxed wall 131.6s  own 14.6 cores  foreign -0.72 cores  quiet start: True
+
+median ops/s in millions (all iterations of the undisturbed rounds), [per-round medians]
+
+pool_size=1, workers=1
+  deadpool-next      5.84    +0.0% vs next   [ 6.20  5.70  5.81]
+  deadpool-nextboxed  14.07  +140.9% vs next   [14.07 14.07 14.08]
+  deadpool-aotstatus  15.94  +173.0% vs next   [16.00 15.92 15.91]
+  deadpool-aotalignstatus  15.73  +169.3% vs next   [15.18 15.90 15.82]
+  deadpool-aotfast  13.13  +124.8% vs next   [13.22 13.11 13.12]
+  deadpool-aotsignal  15.59  +166.9% vs next   [15.71 15.41 15.65]
+  deadpool-aotsigfast  13.12  +124.7% vs next   [13.05 13.20 13.12]
+  deadpool-aotalignsigfast  13.44  +130.2% vs next   [13.42 13.52 13.46]
+
+pool_size=8, workers=8
+  deadpool-next      0.88    +0.0% vs next   [ 0.86  0.88  0.86]
+  deadpool-nextboxed   1.16   +32.6% vs next   [ 1.05  1.33  1.12]
+  deadpool-aotstatus   1.15   +31.5% vs next   [ 1.09  1.15  1.20]
+  deadpool-aotalignstatus   1.06   +21.2% vs next   [ 1.02  1.05  1.28]
+  deadpool-aotfast   1.14   +29.9% vs next   [ 1.22  1.14  1.05]
+  deadpool-aotsignal   1.15   +31.1% vs next   [ 1.08  1.20  1.13]
+  deadpool-aotsigfast   1.12   +27.1% vs next   [ 1.08  1.47  1.08]
+  deadpool-aotalignsigfast   1.22   +39.4% vs next   [ 1.22  1.32  1.07]
+
+pool_size=32, workers=32
+  deadpool-next      0.79    +0.0% vs next   [ 0.82  0.78  0.80]
+  deadpool-nextboxed   0.89   +12.6% vs next   [ 0.89  0.89  0.88]
+  deadpool-aotstatus   0.95   +19.7% vs next   [ 0.93  0.95  0.96]
+  deadpool-aotalignstatus   0.99   +24.9% vs next   [ 0.99  0.97  0.99]
+  deadpool-aotfast   0.95   +20.6% vs next   [ 0.99  0.91  0.96]
+  deadpool-aotsignal   0.98   +24.0% vs next   [ 0.99  0.95  0.99]
+  deadpool-aotsigfast   0.94   +18.5% vs next   [ 0.93  0.96  0.92]
+  deadpool-aotalignsigfast   0.97   +22.5% vs next   [ 0.97  0.96  0.98]
+
+pool_size=2, workers=8
+  deadpool-next      1.16    +0.0% vs next   [ 1.52  1.50  1.03]
+  deadpool-nextboxed   1.02   -12.1% vs next   [ 0.85  1.02  2.17]
+  deadpool-aotstatus   2.80  +142.6% vs next   [ 2.99  1.28  2.91]
+  deadpool-aotalignstatus   1.90   +64.1% vs next   [ 0.92  2.84  2.46]
+  deadpool-aotfast   2.38  +106.1% vs next   [ 0.93  2.71  2.79]
+  deadpool-aotsignal   2.09   +80.4% vs next   [ 1.82  2.33  2.11]
+  deadpool-aotsigfast   3.37  +191.6% vs next   [ 1.01  3.37  3.99]
+  deadpool-aotalignsigfast   3.22  +178.7% vs next   [ 3.55  3.13  3.50]
+
+pool_size=8, workers=32
+  deadpool-next      0.59    +0.0% vs next   [ 0.55  0.54  0.62]
+  deadpool-nextboxed   0.56    -4.8% vs next   [ 0.54  0.61  0.55]
+  deadpool-aotstatus   0.49   -17.1% vs next   [ 0.49  0.49  0.49]
+  deadpool-aotalignstatus   0.44   -25.1% vs next   [ 0.45  0.43  0.44]
+  deadpool-aotfast   0.44   -25.8% vs next   [ 0.45  0.43  0.45]
+  deadpool-aotsignal   0.53    -9.9% vs next   [ 0.53  0.57  0.51]
+  deadpool-aotsigfast   0.67   +12.3% vs next   [ 0.62  0.67  0.77]
+  deadpool-aotalignsigfast   0.64    +7.3% vs next   [ 0.60  0.62  0.65]
+
+pool_size=32, workers=128
+  deadpool-next      0.51    +0.0% vs next   [ 0.47  0.52  0.51]
+  deadpool-nextboxed   0.52    +1.8% vs next   [ 0.52  0.53  0.51]
+  deadpool-aotstatus   0.43   -14.7% vs next   [ 0.43  0.44  0.43]
+  deadpool-aotalignstatus   0.39   -23.6% vs next   [ 0.39  0.39  0.39]
+  deadpool-aotfast   0.38   -24.8% vs next   [ 0.38  0.39  0.38]
+  deadpool-aotsignal   0.49    -3.6% vs next   [ 0.48  0.49  0.50]
+  deadpool-aotsigfast   0.58   +13.1% vs next   [ 0.58  0.58  0.57]
+  deadpool-aotalignsigfast   0.52    +1.7% vs next   [ 0.52  0.52  0.52]
+
+pool_size=16, workers=128
+  deadpool-next      0.49    +0.0% vs next   [ 0.49  0.49  0.51]
+  deadpool-nextboxed   0.49    -0.6% vs next   [ 0.48  0.50  0.49]
+  deadpool-aotstatus   0.44   -10.1% vs next   [ 0.44  0.44  0.45]
+  deadpool-aotalignstatus   0.41   -17.6% vs next   [ 0.41  0.40  0.41]
+  deadpool-aotfast   0.40   -19.7% vs next   [ 0.39  0.40  0.39]
+  deadpool-aotsignal   0.49    +0.1% vs next   [ 0.49  0.50  0.49]
+  deadpool-aotsigfast   0.58   +17.3% vs next   [ 0.58  0.58  0.58]
+  deadpool-aotalignsigfast   0.53    +7.2% vs next   [ 0.53  0.53  0.53]
+
+relative to deadpool-next (median), one column per config
+                        1/1      8/8    32/32      2/8     8/32   32/128   16/128
+  deadpool-next         +0%      +0%      +0%      +0%      +0%      +0%      +0%
+  deadpool-nextboxed    +141%     +33%     +13%     -12%      -5%      +2%      -1%
+  deadpool-aotstatus    +173%     +32%     +20%    +143%     -17%     -15%     -10%
+  deadpool-aotalignstatus    +169%     +21%     +25%     +64%     -25%     -24%     -18%
+  deadpool-aotfast    +125%     +30%     +21%    +106%     -26%     -25%     -20%
+  deadpool-aotsignal    +167%     +31%     +24%     +80%     -10%      -4%      +0%
+  deadpool-aotsigfast    +125%     +27%     +18%    +192%     +12%     +13%     +17%
+  deadpool-aotalignsigfast    +130%     +39%     +22%    +179%      +7%      +2%      +7%

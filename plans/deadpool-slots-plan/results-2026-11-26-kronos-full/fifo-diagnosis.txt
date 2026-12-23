@@ -1,0 +1,192 @@
+### deadpool-next burst r0
+  DIAG fifo call->ready tol 20µs: 47
+  DIAG fifo enq->ready tol 20µs: 2
+  DIAG fifo call->wake tol 20µs: 41
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 1 p99 11 p99.9 22 max 83
+  DIAG wake->ready us p50 7 p99 40 p99.9 67 max 137
+- offered 2560/s, achieved 2560/s, FIFO violations 47
+### deadpool-next saturation r0
+  DIAG fifo call->ready tol 20µs: 37
+  DIAG fifo enq->ready tol 20µs: 37
+  DIAG fifo call->wake tol 20µs: 0
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 0 p99 2 p99.9 7 max 16
+  DIAG wake->ready us p50 5 p99 14 p99.9 30 max 55
+- offered 26364/s, achieved 26364/s, FIFO violations 37
+### deadpool-protoboxed burst r0
+  DIAG fifo call->ready tol 20µs: 1987
+  DIAG fifo enq->ready tol 20µs: 39
+  DIAG fifo call->wake tol 20µs: 1900
+  DIAG fifo enq->wake tol 20µs: 30
+  DIAG call->enq us p50 2 p99 45 p99.9 76 max 289
+  DIAG wake->ready us p50 7 p99 43 p99.9 73 max 125
+- offered 2560/s, achieved 2560/s, FIFO violations 1987
+### deadpool-protoboxed saturation r0
+  DIAG fifo call->ready tol 20µs: 116
+  DIAG fifo enq->ready tol 20µs: 112
+  DIAG fifo call->wake tol 20µs: 5
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 1 p99 2 p99.9 7 max 133
+  DIAG wake->ready us p50 5 p99 16 p99.9 32 max 1105
+- offered 26364/s, achieved 26364/s, FIFO violations 116
+### deadpool-aotqueued burst r0
+  DIAG fifo call->ready tol 20µs: 1677
+  DIAG fifo enq->ready tol 20µs: 6
+  DIAG fifo call->wake tol 20µs: 1630
+  DIAG fifo enq->wake tol 20µs: 1
+  DIAG call->enq us p50 2 p99 38 p99.9 64 max 106
+  DIAG wake->ready us p50 7 p99 45 p99.9 73 max 131
+- offered 2560/s, achieved 2560/s, FIFO violations 1677
+### deadpool-aotqueued saturation r0
+  DIAG fifo call->ready tol 20µs: 82
+  DIAG fifo enq->ready tol 20µs: 83
+  DIAG fifo call->wake tol 20µs: 0
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 1 p99 2 p99.9 8 max 19
+  DIAG wake->ready us p50 5 p99 15 p99.9 31 max 68
+- offered 26364/s, achieved 26364/s, FIFO violations 82
+### deadpool-aotdeliver burst r0
+  DIAG fifo call->ready tol 20µs: 644
+  DIAG fifo enq->ready tol 20µs: 0
+  DIAG fifo call->wake tol 20µs: 619
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 1 p99 27 p99.9 44 max 71
+  DIAG wake->ready us p50 8 p99 40 p99.9 69 max 153
+- offered 2560/s, achieved 2560/s, FIFO violations 644
+### deadpool-aotdeliver saturation r0
+  DIAG fifo call->ready tol 20µs: 64
+  DIAG fifo enq->ready tol 20µs: 64
+  DIAG fifo call->wake tol 20µs: 0
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 1 p99 2 p99.9 7 max 43
+  DIAG wake->ready us p50 5 p99 15 p99.9 30 max 77
+- offered 26364/s, achieved 26364/s, FIFO violations 64
+### deadpool-0.13 burst r0
+  DIAG fifo call->ready tol 20µs: 44
+  DIAG fifo enq->ready tol 20µs: 0
+  DIAG fifo call->wake tol 20µs: 41
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 1 p99 9 p99.9 18 max 66
+  DIAG wake->ready us p50 7 p99 44 p99.9 72 max 139
+- offered 2560/s, achieved 2560/s, FIFO violations 44
+### deadpool-0.13 saturation r0
+  DIAG fifo call->ready tol 20µs: 34
+  DIAG fifo enq->ready tol 20µs: 34
+  DIAG fifo call->wake tol 20µs: 0
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 0 p99 2 p99.9 5 max 16
+  DIAG wake->ready us p50 5 p99 14 p99.9 28 max 57
+- offered 26364/s, achieved 26364/s, FIFO violations 34
+### bb8-0.9 burst r0
+  DIAG fifo call->ready tol 20µs: 3
+  DIAG fifo enq->ready tol 20µs: 0
+  DIAG fifo call->wake tol 20µs: 1
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 2 p99 10 p99.9 15 max 51
+  DIAG wake->ready us p50 8 p99 37 p99.9 64 max 129
+- offered 2560/s, achieved 2560/s, FIFO violations 3
+### bb8-0.9 saturation r0
+  DIAG fifo call->ready tol 20µs: 259522
+  DIAG fifo enq->ready tol 20µs: 259518
+  DIAG fifo call->wake tol 20µs: 238662
+  DIAG fifo enq->wake tol 20µs: 238664
+  DIAG call->enq us p50 1 p99 4 p99.9 9 max 67
+  DIAG wake->ready us p50 5 p99 978 p99.9 2461 max 11011
+- offered 26364/s, achieved 26364/s, FIFO violations 259522
+### deadpool-next burst r1
+  DIAG fifo call->ready tol 20µs: 22
+  DIAG fifo enq->ready tol 20µs: 11
+  DIAG fifo call->wake tol 20µs: 10
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 1 p99 7 p99.9 15 max 57
+  DIAG wake->ready us p50 6 p99 47 p99.9 84 max 169
+- offered 2560/s, achieved 2560/s, FIFO violations 22
+### deadpool-next saturation r1
+  DIAG fifo call->ready tol 20µs: 82
+  DIAG fifo enq->ready tol 20µs: 82
+  DIAG fifo call->wake tol 20µs: 0
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 1 p99 2 p99.9 7 max 20
+  DIAG wake->ready us p50 6 p99 16 p99.9 31 max 88
+- offered 26364/s, achieved 26364/s, FIFO violations 82
+### deadpool-protoboxed burst r1
+  DIAG fifo call->ready tol 20µs: 2333
+  DIAG fifo enq->ready tol 20µs: 5
+  DIAG fifo call->wake tol 20µs: 2253
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 2 p99 44 p99.9 68 max 132
+  DIAG wake->ready us p50 8 p99 42 p99.9 73 max 141
+- offered 2560/s, achieved 2560/s, FIFO violations 2333
+### deadpool-protoboxed saturation r1
+  DIAG fifo call->ready tol 20µs: 69
+  DIAG fifo enq->ready tol 20µs: 69
+  DIAG fifo call->wake tol 20µs: 0
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 0 p99 2 p99.9 5 max 33
+  DIAG wake->ready us p50 5 p99 14 p99.9 29 max 80
+- offered 26364/s, achieved 26364/s, FIFO violations 69
+### deadpool-aotqueued burst r1
+  DIAG fifo call->ready tol 20µs: 1445
+  DIAG fifo enq->ready tol 20µs: 3
+  DIAG fifo call->wake tol 20µs: 1371
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 2 p99 37 p99.9 62 max 91
+  DIAG wake->ready us p50 8 p99 45 p99.9 78 max 153
+- offered 2560/s, achieved 2560/s, FIFO violations 1445
+### deadpool-aotqueued saturation r1
+  DIAG fifo call->ready tol 20µs: 76
+  DIAG fifo enq->ready tol 20µs: 76
+  DIAG fifo call->wake tol 20µs: 0
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 1 p99 2 p99.9 8 max 34
+  DIAG wake->ready us p50 5 p99 16 p99.9 31 max 531
+- offered 26364/s, achieved 26364/s, FIFO violations 76
+### deadpool-aotdeliver burst r1
+  DIAG fifo call->ready tol 20µs: 484
+  DIAG fifo enq->ready tol 20µs: 1
+  DIAG fifo call->wake tol 20µs: 463
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 1 p99 25 p99.9 42 max 86
+  DIAG wake->ready us p50 8 p99 47 p99.9 82 max 174
+- offered 2560/s, achieved 2560/s, FIFO violations 484
+### deadpool-aotdeliver saturation r1
+  DIAG fifo call->ready tol 20µs: 87
+  DIAG fifo enq->ready tol 20µs: 87
+  DIAG fifo call->wake tol 20µs: 0
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 0 p99 2 p99.9 7 max 25
+  DIAG wake->ready us p50 5 p99 15 p99.9 30 max 664
+- offered 26364/s, achieved 26364/s, FIFO violations 87
+### deadpool-0.13 burst r1
+  DIAG fifo call->ready tol 20µs: 63
+  DIAG fifo enq->ready tol 20µs: 6
+  DIAG fifo call->wake tol 20µs: 54
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 1 p99 14 p99.9 25 max 207
+  DIAG wake->ready us p50 7 p99 46 p99.9 79 max 159
+- offered 2560/s, achieved 2560/s, FIFO violations 63
+### deadpool-0.13 saturation r1
+  DIAG fifo call->ready tol 20µs: 85
+  DIAG fifo enq->ready tol 20µs: 85
+  DIAG fifo call->wake tol 20µs: 0
+  DIAG fifo enq->wake tol 20µs: 0
+  DIAG call->enq us p50 1 p99 2 p99.9 7 max 18
+  DIAG wake->ready us p50 6 p99 17 p99.9 32 max 77
+- offered 26364/s, achieved 26364/s, FIFO violations 85
+### bb8-0.9 burst r1
+  DIAG fifo call->ready tol 20µs: 3
+  DIAG fifo enq->ready tol 20µs: 0
+  DIAG fifo call->wake tol 20µs: 3
+  DIAG fifo enq->wake tol 20µs: 1
+  DIAG call->enq us p50 2 p99 9 p99.9 14 max 59
+  DIAG wake->ready us p50 8 p99 41 p99.9 71 max 264
+- offered 2560/s, achieved 2560/s, FIFO violations 3
+### bb8-0.9 saturation r1
+  DIAG fifo call->ready tol 20µs: 310090
+  DIAG fifo enq->ready tol 20µs: 310126
+  DIAG fifo call->wake tol 20µs: 287442
+  DIAG fifo enq->wake tol 20µs: 287473
+  DIAG call->enq us p50 1 p99 4 p99.9 9 max 24
+  DIAG wake->ready us p50 6 p99 1190 p99.9 2798 max 11276
+- offered 26364/s, achieved 26364/s, FIFO violations 310090

@@ -1,0 +1,15 @@
+{"variant": "deadpool-0.13", "round": 0, "quiet_start": true, "wall": 75.0, "own_cores": 11.8, "foreign_cores": -0.13}
+{"variant": "deadpool-next", "round": 0, "quiet_start": true, "wall": 63.6, "own_cores": 14.2, "foreign_cores": 0.39}
+{"variant": "deadpool-fixed", "round": 0, "quiet_start": true, "wall": 79.4, "own_cores": 11.8, "foreign_cores": 0.06}
+{"variant": "deadpool-nextboxed", "round": 0, "quiet_start": true, "wall": 59.6, "own_cores": 14.0, "foreign_cores": -0.22}
+{"variant": "deadpool-protoboxed", "round": 0, "quiet_start": true, "wall": 62.7, "own_cores": 15.8, "foreign_cores": 0.17}
+{"variant": "deadpool-next", "round": 1, "quiet_start": true, "wall": 66.9, "own_cores": 13.8, "foreign_cores": 0.36}
+{"variant": "deadpool-fixed", "round": 1, "quiet_start": true, "wall": 81.9, "own_cores": 11.6, "foreign_cores": 0.53}
+{"variant": "deadpool-nextboxed", "round": 1, "quiet_start": true, "wall": 60.4, "own_cores": 13.5, "foreign_cores": 0.19}
+{"variant": "deadpool-protoboxed", "round": 1, "quiet_start": true, "wall": 58.2, "own_cores": 16.4, "foreign_cores": -0.07}
+{"variant": "deadpool-0.13", "round": 1, "quiet_start": true, "wall": 76.6, "own_cores": 11.9, "foreign_cores": -0.52}
+{"variant": "deadpool-fixed", "round": 2, "quiet_start": true, "wall": 79.1, "own_cores": 12.0, "foreign_cores": -0.38}
+{"variant": "deadpool-nextboxed", "round": 2, "quiet_start": true, "wall": 62.7, "own_cores": 13.5, "foreign_cores": 0.17}
+{"variant": "deadpool-protoboxed", "round": 2, "quiet_start": true, "wall": 59.4, "own_cores": 16.4, "foreign_cores": -0.19}
+{"variant": "deadpool-0.13", "round": 2, "quiet_start": true, "wall": 76.9, "own_cores": 11.8, "foreign_cores": 0.02}
+{"variant": "deadpool-next", "round": 2, "quiet_start": true, "wall": 66.4, "own_cores": 14.1, "foreign_cores": 0.26}

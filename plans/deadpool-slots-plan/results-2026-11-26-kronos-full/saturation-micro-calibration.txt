@@ -1,0 +1,85 @@
+ 01:50:04 up 17 days,  2:26,  5 users,  load average: 0.64, 0.81, 0.97
+### deadpool-next saturation-micro-75
+  DIAG fifo call->ready tol 20µs: 47
+  DIAG fifo enq->wake tol 20µs: 0
+- requests 898155, completed 898155, timeouts 0, errors 0
+- offered 29938/s, achieved 29938/s, FIFO violations 47
+- wait    p50 24.3µs, p90 208.9µs, p99 495.9µs, p99.9 943.1µs, max 1.6ms
+### deadpool-next saturation-micro-80
+  DIAG fifo call->ready tol 20µs: 60
+  DIAG fifo enq->wake tol 20µs: 0
+- requests 958404, completed 958404, timeouts 0, errors 0
+- offered 31947/s, achieved 31947/s, FIFO violations 60
+- wait    p50 89.5µs, p90 393.5µs, p99 867.8µs, p99.9 1.4ms, max 1.9ms
+### deadpool-aotstatus saturation-micro-75
+  DIAG fifo call->ready tol 20µs: 41
+  DIAG fifo enq->wake tol 20µs: 0
+- requests 898155, completed 898155, timeouts 0, errors 0
+- offered 29938/s, achieved 29938/s, FIFO violations 41
+- wait    p50 24.9µs, p90 210.8µs, p99 489.0µs, p99.9 792.1µs, max 2.2ms
+### deadpool-aotstatus saturation-micro-80
+  DIAG fifo call->ready tol 20µs: 81
+  DIAG fifo enq->wake tol 20µs: 0
+- requests 958404, completed 958404, timeouts 0, errors 0
+- offered 31947/s, achieved 31947/s, FIFO violations 81
+- wait    p50 98.0µs, p90 419.8µs, p99 949.2µs, p99.9 1.4ms, max 1.8ms
+### deadpool-aotqueued saturation-micro-75
+  DIAG fifo call->ready tol 20µs: 43
+  DIAG fifo enq->wake tol 20µs: 0
+- requests 898155, completed 898155, timeouts 0, errors 0
+- offered 29938/s, achieved 29938/s, FIFO violations 43
+- wait    p50 26.0µs, p90 212.5µs, p99 484.1µs, p99.9 751.1µs, max 1.1ms
+### deadpool-aotqueued saturation-micro-80
+  DIAG fifo call->ready tol 20µs: 98
+  DIAG fifo enq->wake tol 20µs: 0
+- requests 958404, completed 958404, timeouts 0, errors 0
+- offered 31947/s, achieved 31947/s, FIFO violations 98
+- wait    p50 93.7µs, p90 407.0µs, p99 908.3µs, p99.9 1.4ms, max 1.9ms
+### deadpool-aotdeliver saturation-micro-75
+  DIAG fifo call->ready tol 20µs: 48
+  DIAG fifo enq->wake tol 20µs: 0
+- requests 898155, completed 898155, timeouts 0, errors 0
+- offered 29938/s, achieved 29938/s, FIFO violations 48
+- wait    p50 27.9µs, p90 216.3µs, p99 492.8µs, p99.9 783.4µs, max 1.1ms
+### deadpool-aotdeliver saturation-micro-80
+  DIAG fifo call->ready tol 20µs: 76
+  DIAG fifo enq->wake tol 20µs: 0
+- requests 958404, completed 958404, timeouts 0, errors 0
+- offered 31947/s, achieved 31947/s, FIFO violations 76
+- wait    p50 101.1µs, p90 429.1µs, p99 983.6µs, p99.9 3.2ms, max 4.3ms
+### deadpool-0.13 saturation-micro-75
+  DIAG fifo call->ready tol 20µs: 59
+  DIAG fifo enq->wake tol 20µs: 0
+- requests 898155, completed 898155, timeouts 0, errors 0
+- offered 29938/s, achieved 29938/s, FIFO violations 59
+- wait    p50 20.8µs, p90 198.5µs, p99 465.2µs, p99.9 734.2µs, max 1.2ms
+### deadpool-0.13 saturation-micro-80
+  DIAG fifo call->ready tol 20µs: 87
+  DIAG fifo enq->wake tol 20µs: 0
+- requests 958404, completed 958404, timeouts 0, errors 0
+- offered 31947/s, achieved 31947/s, FIFO violations 87
+- wait    p50 99.6µs, p90 423.4µs, p99 964.1µs, p99.9 1.6ms, max 3.2ms
+### bb8-0.9 saturation-micro-75
+  DIAG fifo call->ready tol 20µs: 98539
+  DIAG fifo enq->wake tol 20µs: 72178
+- requests 898155, completed 898155, timeouts 0, errors 0
+- offered 29938/s, achieved 29938/s, FIFO violations 98539
+- wait    p50 12.5µs, p90 214.1µs, p99 540.7µs, p99.9 987.6µs, max 3.5ms
+### bb8-0.9 saturation-micro-80
+  DIAG fifo call->ready tol 20µs: 230906
+  DIAG fifo enq->wake tol 20µs: 193723
+- requests 958404, completed 958404, timeouts 0, errors 0
+- offered 31947/s, achieved 31947/s, FIFO violations 230906
+- wait    p50 79.4µs, p90 424.2µs, p99 1.1ms, p99.9 2.1ms, max 6.4ms
+### mobc-0.9 saturation-micro-75
+  DIAG fifo call->ready tol 20µs: 144
+  DIAG fifo enq->wake tol 20µs: 0
+- requests 898155, completed 898155, timeouts 0, errors 0
+- offered 29938/s, achieved 29938/s, FIFO violations 144
+- wait    p50 60.6µs, p90 289.8µs, p99 665.1µs, p99.9 1.1ms, max 3.2ms
+### mobc-0.9 saturation-micro-80
+  DIAG fifo call->ready tol 20µs: 417
+  DIAG fifo enq->wake tol 20µs: 0
+- requests 958404, completed 958404, timeouts 0, errors 0
+- offered 31947/s, achieved 31947/s, FIFO violations 417
+- wait    p50 230.1µs, p90 849.9µs, p99 2.1ms, p99.9 3.3ms, max 4.2ms

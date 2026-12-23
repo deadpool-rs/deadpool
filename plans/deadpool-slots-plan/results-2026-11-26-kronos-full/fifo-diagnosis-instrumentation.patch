@@ -1,0 +1,140 @@
+--- /tmp/claude-1000/-home-bikeshedder-projects-foss-async-pool-benchmark/dd997891-0b37-4333-a023-c830023d38f8/scratchpad/kronos8/bench/src/realistic.rs	2026-11-25 23:43:48.707672700 +0100
++++ src/realistic.rs	2026-11-26 02:35:39.023064185 +0100
+@@ -89,6 +89,8 @@
+         load: Load::Steady(0.9),
+         ..DEFAULTS
+     },
++    Scenario { name: "saturation-micro-80", pool_size: 8, hold: Hold::Fixed(us(200)), load: Load::Steady(0.8), ..DEFAULTS },
++    Scenario { name: "saturation-micro-75", pool_size: 8, hold: Hold::Fixed(us(200)), load: Load::Steady(0.75), ..DEFAULTS },
+     // 150 % of the capacity during the middle third of the measurement:
+     // the queue grows until requests time out, then the pool recovers.
+     Scenario {
+@@ -434,12 +436,37 @@
+     get_start: Instant,
+     wait: Duration,
+     latency: Duration,
++    enq: Instant,
++    woke: Option<Instant>,
++}
++
++/// Diagnostic wrapper: records the end of the first poll (the request is
++/// enqueued by then) and the first wake-up of the task.
++struct Probe<F> { inner: F, enq: Option<Instant>, woke: Arc<std::sync::OnceLock<Instant>> }
++struct Recorder { inner: std::task::Waker, woke: Arc<std::sync::OnceLock<Instant>> }
++impl std::task::Wake for Recorder {
++    fn wake(self: Arc<Self>) { let _ = self.woke.set(Instant::now()); self.inner.wake_by_ref(); }
++    fn wake_by_ref(self: &Arc<Self>) { let _ = self.woke.set(Instant::now()); self.inner.wake_by_ref(); }
++}
++impl<F: std::future::Future + Unpin> std::future::Future for Probe<F> {
++    type Output = F::Output;
++    fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<F::Output> {
++        let waker = std::task::Waker::from(Arc::new(Recorder { inner: cx.waker().clone(), woke: self.woke.clone() }));
++        let mut cx2 = std::task::Context::from_waker(&waker);
++        let r = std::pin::Pin::new(&mut self.inner).poll(&mut cx2);
++        if self.enq.is_none() { self.enq = Some(Instant::now()); }
++        r
++    }
+ }
+ 
+ async fn request(shared: Arc<Shared>, intended_start: Instant, hold: Duration, measured: bool) {
+     let get_start = Instant::now();
+-    let result = tokio::time::timeout(GET_TIMEOUT, shared.pool.get_object()).await;
++    let woke_cell = Arc::new(std::sync::OnceLock::new());
++    let mut probe = Probe { inner: shared.pool.get_object(), enq: None, woke: woke_cell.clone() };
++    let result = tokio::time::timeout(GET_TIMEOUT, &mut probe).await;
+     let wait = get_start.elapsed();
++    let enq = probe.enq.unwrap_or(get_start + wait);
++    let woke = woke_cell.get().copied();
+     let outcome = match result {
+         Ok(Some(object)) => {
+             shared.backend.hold(hold).await;
+@@ -456,6 +483,8 @@
+         get_start,
+         wait,
+         latency,
++        enq,
++        woke,
+     });
+ }
+ 
+@@ -470,11 +499,14 @@
+ }
+ 
+ /// A call of `get()`
++#[derive(Clone)]
+ struct Call {
+     start: Instant,
+     end: Instant,
+     got_object: bool,
+     measured: bool,
++    enq: Instant,
++    woke: Instant,
+ }
+ 
+ fn new_histogram() -> Histogram<u64> {
+@@ -501,6 +533,8 @@
+             end: sample.get_start + sample.wait,
+             got_object: sample.outcome == Outcome::Completed,
+             measured: sample.measured,
++            enq: sample.enq,
++            woke: sample.woke.map_or(sample.get_start + sample.wait, |w| w.min(sample.get_start + sample.wait)),
+         });
+         if !sample.measured {
+             return;
+@@ -520,7 +554,30 @@
+     /// (or timed out) when a request which called `get()` later got an
+     /// object. Differences up to `FIFO_TOLERANCE` are ignored on both ends.
+     fn fifo_violations(&mut self) -> u64 {
+-        let calls = &mut self.calls;
++        let orig = self.calls.clone();
++        let tol = Duration::from_micros(std::env::var("APB_TOL_US").ok().and_then(|v| v.parse().ok()).unwrap_or(20));
++        let variants: [(&str, fn(&Call) -> (Instant, Instant)); 4] = [
++            ("call->ready", |c| (c.start, c.end)),
++            ("enq->ready", |c| (c.enq, c.end)),
++            ("call->wake", |c| (c.start, c.woke)),
++            ("enq->wake", |c| (c.enq, c.woke)),
++        ];
++        for (name, f) in variants {
++            let mut cs: Vec<Call> = orig.iter().map(|c| { let (a, b) = f(c); Call { start: a, end: b, ..c.clone() } }).collect();
++            println!("  DIAG fifo {name} tol {tol:?}: {}", Self::fifo_of(&mut cs, tol));
++        }
++        let mut pre: Vec<u64> = orig.iter().filter(|c| c.measured).map(|c| (c.enq - c.start).as_nanos() as u64).collect();
++        let mut post: Vec<u64> = orig.iter().filter(|c| c.measured && c.got_object).map(|c| (c.end - c.woke).as_nanos() as u64).collect();
++        pre.sort_unstable(); post.sort_unstable();
++        let q = |v: &Vec<u64>, p: f64| v.get(((v.len() as f64 - 1.0) * p) as usize).copied().unwrap_or(0) / 1000;
++        println!("  DIAG call->enq us p50 {} p99 {} p99.9 {} max {}", q(&pre,0.5), q(&pre,0.99), q(&pre,0.999), q(&pre,1.0));
++        println!("  DIAG wake->ready us p50 {} p99 {} p99.9 {} max {}", q(&post,0.5), q(&post,0.99), q(&post,0.999), q(&post,1.0));
++        Self::fifo_of(&mut self.calls, FIFO_TOLERANCE)
++    }
++
++    fn fifo_of(calls: &mut Vec<Call>, tol: Duration) -> u64 {
++        const FIFO_TOLERANCE: Duration = Duration::ZERO;
++        let _ = FIFO_TOLERANCE;
+         calls.sort_unstable_by_key(|call| Reverse(call.start));
+         // `calls[..later]` called `get()` more than `FIFO_TOLERANCE` after
+         // the current request, `first_grant` is when the first of them
+@@ -529,14 +586,14 @@
+         let mut first_grant: Option<Instant> = None;
+         let mut violations = 0;
+         for call in calls.iter() {
+-            while calls[later].start > call.start + FIFO_TOLERANCE {
++            while calls[later].start > call.start + tol {
+                 if calls[later].got_object {
+                     let end = calls[later].end;
+                     first_grant = Some(first_grant.map_or(end, |first| first.min(end)));
+                 }
+                 later += 1;
+             }
+-            let overtaken = first_grant.is_some_and(|first| first + FIFO_TOLERANCE < call.end);
++            let overtaken = first_grant.is_some_and(|first| first + tol < call.end);
+             if call.measured && overtaken {
+                 violations += 1;
+             }
+@@ -772,6 +829,7 @@
+         };
+         let mut results = Vec::with_capacity(SCENARIOS.len());
+         for scenario in SCENARIOS {
++            if std::env::var("APB_SCENARIO").is_ok_and(|v| v != scenario.name) { continue; }
+             println!();
+             println!(
+                 "{} {} / {} ({}, {:.0} req/s at 100 %):",

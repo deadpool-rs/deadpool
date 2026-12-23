@@ -1,0 +1,108 @@
+diff --git a/crates/deadpool/src/managed/pool.rs b/crates/deadpool/src/managed/pool.rs
+index 30b3d9f..1b5c46e 100644
+--- a/crates/deadpool/src/managed/pool.rs
++++ b/crates/deadpool/src/managed/pool.rs
+@@ -108,10 +108,10 @@ impl<M: Manager, W: From<Object<M>>> Pool<M, W> {
+ 
+         // Fast path: try to grab a slot without creating an `Acquire`
+         // future (and possibly a timer).
+-        // A `get()` which will wait anyway skips it: the `Acquire` future
+-        // locks the state only once to enqueue the task. The hint can be
+-        // stale, a non-blocking `get()` always tries.
+-        let fast_path = if !non_blocking && self.inner.slots.is_saturated() {
++        // A `get()` which has to queue behind other tasks anyway skips it:
++        // the `Acquire` future locks the state only once to enqueue the task.
++        // The hint can be stale, a non-blocking `get()` always tries.
++        let fast_path = if !non_blocking && self.inner.slots.has_waiters() {
+             Err(TryAcquireError::NoPermits)
+         } else {
+             self.inner.slots.try_acquire(self.inner.config.queue_mode)
+diff --git a/crates/deadpool/src/managed/slots.rs b/crates/deadpool/src/managed/slots.rs
+index 1b4a69f..6884852 100644
+--- a/crates/deadpool/src/managed/slots.rs
++++ b/crates/deadpool/src/managed/slots.rs
+@@ -73,11 +73,13 @@ pub(crate) enum TryAcquireError {
+ #[derive(Debug)]
+ pub(crate) struct Slots<T> {
+     state: Mutex<State<T>>,
+-    /// Whether a new task would have to wait: all slots are held (tasks are
+-    /// only queued in that case). Mirrors the state as of the last unlock,
+-    /// so it's only a hint. It lets a `get()` which will wait anyway skip
+-    /// the fast path and lock the state once instead of twice.
+-    saturated: AtomicBool,
++    /// Whether tasks are queued, as of the last unlock. A new task has to
++    /// queue behind them (fairness), so a `get()` which sees this skips the
++    /// fast path and locks the state once instead of twice. It only changes
++    /// when the queue becomes empty or non-empty, not with every `get()`
++    /// like "all slots are held" would in a small pool. Read without the
++    /// lock, so it's only a hint.
++    queued: AtomicBool,
+ }
+ 
+ #[derive(Debug)]
+@@ -196,21 +198,20 @@ impl<T> Slots<T> {
+                 closed: false,
+                 waiters: Waiters::new(),
+             }),
+-            saturated: AtomicBool::new(max_size == 0),
++            queued: AtomicBool::new(false),
+         }
+     }
+ 
+     fn lock(&self) -> StateGuard<'_, T> {
+         StateGuard {
+             state: self.state.lock().unwrap(),
+-            saturated: &self.saturated,
++            queued: &self.queued,
+         }
+     }
+ 
+-    /// Whether a new task would most likely have to wait. See
+-    /// [`Slots::saturated`].
+-    pub(crate) fn is_saturated(&self) -> bool {
+-        self.saturated.load(Ordering::Relaxed)
++    /// Whether tasks are most likely queued. See [`Slots::queued`].
++    pub(crate) fn has_waiters(&self) -> bool {
++        self.queued.load(Ordering::Relaxed)
+     }
+ 
+     /// Waits for a slot to become available. This is fair: slots are
+@@ -451,10 +452,10 @@ impl<T> Slots<T> {
+     }
+ }
+ 
+-/// Locked state of [`Slots`]. Updates the `saturated` hint on unlock.
++/// Locked state of [`Slots`]. Updates the `queued` hint on unlock.
+ struct StateGuard<'a, T> {
+     state: MutexGuard<'a, State<T>>,
+-    saturated: &'a AtomicBool,
++    queued: &'a AtomicBool,
+ }
+ 
+ impl<T> Deref for StateGuard<'_, T> {
+@@ -475,9 +476,9 @@ impl<T> Drop for StateGuard<'_, T> {
+     fn drop(&mut self) {
+         // Runs before the mutex is unlocked. Only written on change so the
+         // cache line isn't dirtied by every unlock.
+-        let saturated = self.state.held >= self.state.max_size;
+-        if saturated != self.saturated.load(Ordering::Relaxed) {
+-            self.saturated.store(saturated, Ordering::Relaxed);
++        let queued = !self.state.waiters.is_empty();
++        if queued != self.queued.load(Ordering::Relaxed) {
++            self.queued.store(queued, Ordering::Relaxed);
+         }
+     }
+ }
+@@ -1789,9 +1790,9 @@ mod tests {
+         assert_eq!(state.waiters.len as usize, queued, "queue length ({ctx})");
+         // Nothing changed since the last unlock, so the hint is exact.
+         assert_eq!(
+-            slots.is_saturated(),
+-            state.held >= state.max_size,
+-            "saturated hint ({ctx})"
++            slots.has_waiters(),
++            !state.waiters.is_empty(),
++            "queued hint ({ctx})"
+         );
+         assert_eq!(
+             (state.held as usize),

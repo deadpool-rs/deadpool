@@ -1,0 +1,520 @@
+worker threads: 16, duration: 30s, warm-up: 5s
+
+mobc 0.9 / undersubscribed (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 32000 req/s at 100 %):
+- requests 479227, completed 479227, timeouts 0, errors 0
+- objects created 32, recycled 559209
+- offered 15974/s, achieved 15974/s, FIFO violations 0
+- wait    p50 5.8µs, p90 7.1µs, p99 12.8µs, p99.9 18.9µs, max 193.9µs
+- latency p50 752.6µs, p90 2.4ms, p99 4.7ms, p99.9 7.1ms, max 13.5ms
+
+mobc 0.9 / saturation (pool size 16, hold 500µs, 1 % 5ms, 90 % of capacity, 29358 req/s at 100 %):
+- requests 790934, completed 790934, timeouts 0, errors 0
+- objects created 16, recycled 923297
+- offered 26364/s, achieved 26364/s, FIFO violations 182
+- wait    p50 348.2µs, p90 1.6ms, p99 3.1ms, p99.9 4.1ms, max 4.9ms
+- latency p50 903.7µs, p90 2.2ms, p99 5.0ms, p99.9 6.6ms, max 9.5ms
+
+mobc 0.9 / saturation-micro (pool size 8, hold 200µs, 90 % of capacity, 40000 req/s at 100 %):
+- requests 1078054, completed 1019125, timeouts 58929, errors 0
+- objects created 8, recycled 1199833
+- offered 35935/s, achieved 33971/s, FIFO violations 1196
+- wait    p50 1.0s, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 1.0s, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+mobc 0.9 / overload (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 150 % in the middle third, 32000 req/s at 100 %):
+- requests 798034, completed 657568, timeouts 140466, errors 0
+- objects created 32, recycled 737550
+- offered 26601/s, achieved 21919/s, FIFO violations 816
+- wait    p50 942.1ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 943.2ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+mobc 0.9 / burst (pool size 32, hold 1ms, bursts of 256 every 100ms, 32000 req/s at 100 %):
+- requests 76800, completed 76800, timeouts 0, errors 0
+- objects created 32, recycled 89568
+- offered 2560/s, achieved 2560/s, FIFO violations 67
+- wait    p50 3.5ms, p90 7.4ms, p99 7.6ms, p99.9 7.6ms, max 7.9ms
+- latency p50 5.1ms, p90 8.9ms, p99 9.1ms, p99.9 9.2ms, max 9.4ms
+
+mobc 0.9 / slow-create (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 20ms, 32000 req/s at 100 %):
+- requests 671032, completed 671032, timeouts 0, errors 0
+- objects created 32, recycled 671000
+- offered 22368/s, achieved 22368/s, FIFO violations 36
+- wait    p50 5.6µs, p90 8.3µs, p99 236.5µs, p99.9 11.2ms, max 21.2ms
+- latency p50 755.7µs, p90 2.4ms, p99 4.9ms, p99.9 12.6ms, max 24.9ms
+
+mobc 0.9 / failing-recycle (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 5ms, every 100th recycle fails, 32000 req/s at 100 %):
+- requests 670312, completed 670312, timeouts 0, errors 0
+- objects created 7855, recycled 782351
+- offered 22344/s, achieved 22344/s, FIFO violations 6707
+- wait    p50 5.8µs, p90 15.9µs, p99 1.0ms, p99.9 6.4ms, max 7.2ms
+- latency p50 774.1µs, p90 2.5ms, p99 6.1ms, p99.9 8.5ms, max 15.6ms
+
+Results written to results/realistic/mobc-0.9.json
+worker threads: 16, duration: 30s, warm-up: 5s
+
+bb8 0.9 / undersubscribed (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 32000 req/s at 100 %):
+- requests 479227, completed 479227, timeouts 0, errors 0
+- objects created 32, recycled 559241
+- offered 15974/s, achieved 15974/s, FIFO violations 5
+- wait    p50 1.2µs, p90 1.7µs, p99 2.4µs, p99.9 8.5µs, max 443.4µs
+- latency p50 748.0µs, p90 2.4ms, p99 4.7ms, p99.9 7.1ms, max 13.5ms
+
+bb8 0.9 / saturation (pool size 16, hold 500µs, 1 % 5ms, 90 % of capacity, 29358 req/s at 100 %):
+- requests 790934, completed 790934, timeouts 0, errors 0
+- objects created 16, recycled 923313
+- offered 26364/s, achieved 26364/s, FIFO violations 271545
+- wait    p50 212.7µs, p90 1.2ms, p99 2.7ms, p99.9 4.7ms, max 10.8ms
+- latency p50 769.5µs, p90 1.8ms, p99 5.1ms, p99.9 6.5ms, max 12.7ms
+
+bb8 0.9 / saturation-micro (pool size 8, hold 200µs, 90 % of capacity, 40000 req/s at 100 %):
+- requests 1078054, completed 1045627, timeouts 32427, errors 0
+- objects created 8, recycled 1226337
+- offered 35935/s, achieved 34854/s, FIFO violations 977029
+- wait    p50 498.6ms, p90 509.9ms, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 498.9ms, p90 510.1ms, p99 1.0s, p99.9 1.0s, max 1.0s
+
+bb8 0.9 / overload (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 150 % in the middle third, 32000 req/s at 100 %):
+- requests 798034, completed 658388, timeouts 139646, errors 0
+- objects created 32, recycled 738402
+- offered 26601/s, achieved 21946/s, FIFO violations 467906
+- wait    p50 640.7ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 641.7ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+bb8 0.9 / burst (pool size 32, hold 1ms, bursts of 256 every 100ms, 32000 req/s at 100 %):
+- requests 76800, completed 76800, timeouts 0, errors 0
+- objects created 32, recycled 89600
+- offered 2560/s, achieved 2560/s, FIFO violations 0
+- wait    p50 3.4ms, p90 7.4ms, p99 7.5ms, p99.9 7.5ms, max 7.7ms
+- latency p50 4.8ms, p90 8.9ms, p99 9.0ms, p99.9 9.0ms, max 9.1ms
+
+bb8 0.9 / slow-create (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 20ms, 32000 req/s at 100 %):
+- requests 671032, completed 671032, timeouts 0, errors 0
+- objects created 32, recycled 671032
+- offered 22368/s, achieved 22368/s, FIFO violations 4649
+- wait    p50 1.1µs, p90 1.7µs, p99 224.6µs, p99.9 12.0ms, max 34.8ms
+- latency p50 754.2µs, p90 2.4ms, p99 4.9ms, p99.9 13.1ms, max 36.9ms
+
+bb8 0.9 / failing-recycle (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 5ms, every 100th recycle fails, 32000 req/s at 100 %):
+- requests 670312, completed 670312, timeouts 0, errors 0
+- objects created 7934, recycled 790285
+- offered 22344/s, achieved 22344/s, FIFO violations 13427
+- wait    p50 1.2µs, p90 65.8µs, p99 482.6µs, p99.9 899.6µs, max 2.6ms
+- latency p50 775.2µs, p90 2.4ms, p99 4.7ms, p99.9 7.1ms, max 13.5ms
+
+Results written to results/realistic/bb8-0.9.json
+worker threads: 16, duration: 30s, warm-up: 5s
+
+deadpool aotdeliver / undersubscribed (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 32000 req/s at 100 %):
+- requests 479227, completed 479227, timeouts 0, errors 0
+- objects created 32, recycled 559209
+- offered 15974/s, achieved 15974/s, FIFO violations 0
+- wait    p50 1.1µs, p90 1.7µs, p99 2.2µs, p99.9 8.3µs, max 212.6µs
+- latency p50 746.0µs, p90 2.4ms, p99 4.7ms, p99.9 7.1ms, max 13.5ms
+
+deadpool aotdeliver / saturation (pool size 16, hold 500µs, 1 % 5ms, 90 % of capacity, 29358 req/s at 100 %):
+- requests 790934, completed 790934, timeouts 0, errors 0
+- objects created 16, recycled 923297
+- offered 26364/s, achieved 26364/s, FIFO violations 61
+- wait    p50 239.0µs, p90 1.2ms, p99 2.6ms, p99.9 3.5ms, max 4.6ms
+- latency p50 795.6µs, p90 1.8ms, p99 5.0ms, p99.9 6.3ms, max 9.3ms
+
+deadpool aotdeliver / saturation-micro (pool size 8, hold 200µs, 90 % of capacity, 40000 req/s at 100 %):
+- requests 1078054, completed 1057829, timeouts 20225, errors 0
+- objects created 8, recycled 1238537
+- offered 35935/s, achieved 35261/s, FIFO violations 539
+- wait    p50 885.5ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 885.5ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+deadpool aotdeliver / overload (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 150 % in the middle third, 32000 req/s at 100 %):
+- requests 798034, completed 660620, timeouts 137414, errors 0
+- objects created 32, recycled 740602
+- offered 26601/s, achieved 22021/s, FIFO violations 635
+- wait    p50 924.8ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 925.9ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+deadpool aotdeliver / burst (pool size 32, hold 1ms, bursts of 256 every 100ms, 32000 req/s at 100 %):
+- requests 76800, completed 76800, timeouts 0, errors 0
+- objects created 32, recycled 89568
+- offered 2560/s, achieved 2560/s, FIFO violations 630
+- wait    p50 3.4ms, p90 7.4ms, p99 7.5ms, p99.9 7.6ms, max 7.6ms
+- latency p50 4.8ms, p90 8.8ms, p99 9.0ms, p99.9 9.1ms, max 9.2ms
+
+deadpool aotdeliver / slow-create (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 20ms, 32000 req/s at 100 %):
+- requests 671032, completed 671032, timeouts 0, errors 0
+- objects created 32, recycled 671000
+- offered 22368/s, achieved 22368/s, FIFO violations 26
+- wait    p50 1.2µs, p90 1.9µs, p99 223.7µs, p99.9 11.7ms, max 21.9ms
+- latency p50 754.2µs, p90 2.4ms, p99 4.9ms, p99.9 13.0ms, max 25.4ms
+
+deadpool aotdeliver / failing-recycle (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 5ms, every 100th recycle fails, 32000 req/s at 100 %):
+- requests 670312, completed 670312, timeouts 0, errors 0
+- objects created 7855, recycled 782351
+- offered 22344/s, achieved 22344/s, FIFO violations 6703
+- wait    p50 1.1µs, p90 24.7µs, p99 1.3ms, p99.9 6.3ms, max 7.3ms
+- latency p50 774.7µs, p90 2.5ms, p99 6.1ms, p99.9 8.5ms, max 15.2ms
+
+Results written to results/realistic/deadpool-aotdeliver.json
+worker threads: 16, duration: 30s, warm-up: 5s
+
+deadpool aotqueued / undersubscribed (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 32000 req/s at 100 %):
+- requests 479227, completed 479227, timeouts 0, errors 0
+- objects created 32, recycled 559209
+- offered 15974/s, achieved 15974/s, FIFO violations 0
+- wait    p50 1.1µs, p90 1.6µs, p99 2.0µs, p99.9 8.2µs, max 179.2µs
+- latency p50 742.9µs, p90 2.4ms, p99 4.7ms, p99.9 7.1ms, max 13.5ms
+
+deadpool aotqueued / saturation (pool size 16, hold 500µs, 1 % 5ms, 90 % of capacity, 29358 req/s at 100 %):
+- requests 790934, completed 790934, timeouts 0, errors 0
+- objects created 16, recycled 923297
+- offered 26364/s, achieved 26364/s, FIFO violations 40
+- wait    p50 150.0µs, p90 935.9µs, p99 2.0ms, p99.9 2.7ms, max 3.3ms
+- latency p50 694.3µs, p90 1.5ms, p99 5.0ms, p99.9 6.0ms, max 8.1ms
+
+deadpool aotqueued / saturation-micro (pool size 8, hold 200µs, 90 % of capacity, 40000 req/s at 100 %):
+- requests 1078054, completed 1057722, timeouts 20332, errors 0
+- objects created 8, recycled 1238430
+- offered 35935/s, achieved 35257/s, FIFO violations 558
+- wait    p50 822.6ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 823.1ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+deadpool aotqueued / overload (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 150 % in the middle third, 32000 req/s at 100 %):
+- requests 798034, completed 659352, timeouts 138682, errors 0
+- objects created 32, recycled 739334
+- offered 26601/s, achieved 21978/s, FIFO violations 761
+- wait    p50 929.0ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 930.1ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+deadpool aotqueued / burst (pool size 32, hold 1ms, bursts of 256 every 100ms, 32000 req/s at 100 %):
+- requests 76800, completed 76800, timeouts 0, errors 0
+- objects created 32, recycled 89568
+- offered 2560/s, achieved 2560/s, FIFO violations 1074
+- wait    p50 3.5ms, p90 7.4ms, p99 7.5ms, p99.9 7.6ms, max 7.7ms
+- latency p50 4.8ms, p90 8.9ms, p99 9.0ms, p99.9 9.0ms, max 9.1ms
+
+deadpool aotqueued / slow-create (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 20ms, 32000 req/s at 100 %):
+- requests 671032, completed 671032, timeouts 0, errors 0
+- objects created 32, recycled 671000
+- offered 22368/s, achieved 22368/s, FIFO violations 20
+- wait    p50 980.0ns, p90 1.7µs, p99 223.6µs, p99.9 11.7ms, max 21.8ms
+- latency p50 753.7µs, p90 2.4ms, p99 4.9ms, p99.9 12.9ms, max 25.4ms
+
+deadpool aotqueued / failing-recycle (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 5ms, every 100th recycle fails, 32000 req/s at 100 %):
+- requests 670312, completed 670312, timeouts 0, errors 0
+- objects created 7855, recycled 782351
+- offered 22344/s, achieved 22344/s, FIFO violations 6705
+- wait    p50 990.0ns, p90 24.7µs, p99 1.2ms, p99.9 6.3ms, max 7.7ms
+- latency p50 776.7µs, p90 2.5ms, p99 6.1ms, p99.9 8.5ms, max 15.7ms
+
+Results written to results/realistic/deadpool-aotqueued.json
+worker threads: 16, duration: 30s, warm-up: 5s
+
+deadpool aotsighint / undersubscribed (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 32000 req/s at 100 %):
+- requests 479227, completed 479227, timeouts 0, errors 0
+- objects created 32, recycled 559209
+- offered 15974/s, achieved 15974/s, FIFO violations 0
+- wait    p50 1.0µs, p90 1.4µs, p99 1.8µs, p99.9 7.6µs, max 192.9µs
+- latency p50 738.8µs, p90 2.4ms, p99 4.7ms, p99.9 7.1ms, max 13.5ms
+
+deadpool aotsighint / saturation (pool size 16, hold 500µs, 1 % 5ms, 90 % of capacity, 29358 req/s at 100 %):
+- requests 790934, completed 790934, timeouts 0, errors 0
+- objects created 16, recycled 923297
+- offered 26364/s, achieved 26364/s, FIFO violations 83
+- wait    p50 236.7µs, p90 1.2ms, p99 2.5ms, p99.9 3.4ms, max 4.5ms
+- latency p50 793.1µs, p90 1.8ms, p99 5.0ms, p99.9 6.2ms, max 9.3ms
+
+deadpool aotsighint / saturation-micro (pool size 8, hold 200µs, 90 % of capacity, 40000 req/s at 100 %):
+- requests 1078054, completed 1055902, timeouts 22152, errors 0
+- objects created 8, recycled 1236610
+- offered 35935/s, achieved 35197/s, FIFO violations 494
+- wait    p50 908.1ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 908.1ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+deadpool aotsighint / overload (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 150 % in the middle third, 32000 req/s at 100 %):
+- requests 798034, completed 661197, timeouts 136837, errors 0
+- objects created 32, recycled 741179
+- offered 26601/s, achieved 22040/s, FIFO violations 753
+- wait    p50 922.2ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 922.7ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+deadpool aotsighint / burst (pool size 32, hold 1ms, bursts of 256 every 100ms, 32000 req/s at 100 %):
+- requests 76800, completed 76800, timeouts 0, errors 0
+- objects created 32, recycled 89568
+- offered 2560/s, achieved 2560/s, FIFO violations 984
+- wait    p50 3.4ms, p90 7.4ms, p99 7.6ms, p99.9 7.6ms, max 7.7ms
+- latency p50 4.8ms, p90 8.8ms, p99 9.0ms, p99.9 9.0ms, max 9.2ms
+
+deadpool aotsighint / slow-create (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 20ms, 32000 req/s at 100 %):
+- requests 671032, completed 671032, timeouts 0, errors 0
+- objects created 32, recycled 671000
+- offered 22368/s, achieved 22368/s, FIFO violations 18
+- wait    p50 971.0ns, p90 1.6µs, p99 220.4µs, p99.9 11.2ms, max 21.2ms
+- latency p50 751.1µs, p90 2.4ms, p99 4.9ms, p99.9 12.4ms, max 25.0ms
+
+deadpool aotsighint / failing-recycle (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 5ms, every 100th recycle fails, 32000 req/s at 100 %):
+- requests 670312, completed 670312, timeouts 0, errors 0
+- objects created 7855, recycled 782351
+- offered 22344/s, achieved 22344/s, FIFO violations 6707
+- wait    p50 1.0µs, p90 26.4µs, p99 1.2ms, p99.9 6.3ms, max 7.3ms
+- latency p50 774.7µs, p90 2.5ms, p99 6.1ms, p99.9 8.5ms, max 15.6ms
+
+Results written to results/realistic/deadpool-aotsighint.json
+worker threads: 16, duration: 30s, warm-up: 5s
+
+deadpool aotstatus / undersubscribed (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 32000 req/s at 100 %):
+- requests 479227, completed 479227, timeouts 0, errors 0
+- objects created 32, recycled 559209
+- offered 15974/s, achieved 15974/s, FIFO violations 0
+- wait    p50 1.1µs, p90 1.7µs, p99 2.1µs, p99.9 8.4µs, max 186.6µs
+- latency p50 743.9µs, p90 2.4ms, p99 4.7ms, p99.9 7.1ms, max 13.5ms
+
+deadpool aotstatus / saturation (pool size 16, hold 500µs, 1 % 5ms, 90 % of capacity, 29358 req/s at 100 %):
+- requests 790934, completed 790934, timeouts 0, errors 0
+- objects created 16, recycled 923297
+- offered 26364/s, achieved 26364/s, FIFO violations 78
+- wait    p50 227.1µs, p90 1.2ms, p99 2.5ms, p99.9 3.4ms, max 4.4ms
+- latency p50 779.8µs, p90 1.8ms, p99 5.0ms, p99.9 6.2ms, max 9.1ms
+
+deadpool aotstatus / saturation-micro (pool size 8, hold 200µs, 90 % of capacity, 40000 req/s at 100 %):
+- requests 1078054, completed 1057121, timeouts 20933, errors 0
+- objects created 8, recycled 1237829
+- offered 35935/s, achieved 35237/s, FIFO violations 697
+- wait    p50 879.2ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 879.2ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+deadpool aotstatus / overload (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 150 % in the middle third, 32000 req/s at 100 %):
+- requests 798034, completed 659757, timeouts 138277, errors 0
+- objects created 32, recycled 739739
+- offered 26601/s, achieved 21992/s, FIFO violations 669
+- wait    p50 928.0ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 928.5ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+deadpool aotstatus / burst (pool size 32, hold 1ms, bursts of 256 every 100ms, 32000 req/s at 100 %):
+- requests 76800, completed 76800, timeouts 0, errors 0
+- objects created 32, recycled 89568
+- offered 2560/s, achieved 2560/s, FIFO violations 1094
+- wait    p50 3.5ms, p90 7.3ms, p99 7.5ms, p99.9 7.6ms, max 7.7ms
+- latency p50 4.8ms, p90 8.8ms, p99 9.0ms, p99.9 9.0ms, max 9.1ms
+
+deadpool aotstatus / slow-create (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 20ms, 32000 req/s at 100 %):
+- requests 671032, completed 671032, timeouts 0, errors 0
+- objects created 32, recycled 671000
+- offered 22368/s, achieved 22368/s, FIFO violations 24
+- wait    p50 1.0µs, p90 1.8µs, p99 218.0µs, p99.9 11.8ms, max 21.9ms
+- latency p50 750.1µs, p90 2.4ms, p99 4.9ms, p99.9 13.0ms, max 25.6ms
+
+deadpool aotstatus / failing-recycle (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 5ms, every 100th recycle fails, 32000 req/s at 100 %):
+- requests 670312, completed 670312, timeouts 0, errors 0
+- objects created 7855, recycled 782351
+- offered 22344/s, achieved 22344/s, FIFO violations 6705
+- wait    p50 1.1µs, p90 23.7µs, p99 1.3ms, p99.9 6.3ms, max 7.4ms
+- latency p50 775.2µs, p90 2.5ms, p99 6.1ms, p99.9 8.5ms, max 15.5ms
+
+Results written to results/realistic/deadpool-aotstatus.json
+worker threads: 16, duration: 30s, warm-up: 5s
+
+deadpool protoboxed / undersubscribed (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 32000 req/s at 100 %):
+- requests 479227, completed 479227, timeouts 0, errors 0
+- objects created 32, recycled 559209
+- offered 15974/s, achieved 15974/s, FIFO violations 0
+- wait    p50 1.2µs, p90 1.7µs, p99 2.2µs, p99.9 8.4µs, max 190.0µs
+- latency p50 743.9µs, p90 2.4ms, p99 4.7ms, p99.9 7.1ms, max 13.5ms
+
+deadpool protoboxed / saturation (pool size 16, hold 500µs, 1 % 5ms, 90 % of capacity, 29358 req/s at 100 %):
+- requests 790934, completed 790934, timeouts 0, errors 0
+- objects created 16, recycled 923297
+- offered 26364/s, achieved 26364/s, FIFO violations 42
+- wait    p50 210.0µs, p90 1.1ms, p99 2.4ms, p99.9 3.3ms, max 4.4ms
+- latency p50 760.3µs, p90 1.7ms, p99 5.0ms, p99.9 6.2ms, max 9.1ms
+
+deadpool protoboxed / saturation-micro (pool size 8, hold 200µs, 90 % of capacity, 40000 req/s at 100 %):
+- requests 1078054, completed 1058427, timeouts 19627, errors 0
+- objects created 8, recycled 1239135
+- offered 35935/s, achieved 35281/s, FIFO violations 644
+- wait    p50 833.1ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 833.6ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+deadpool protoboxed / overload (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 150 % in the middle third, 32000 req/s at 100 %):
+- requests 798034, completed 659793, timeouts 138241, errors 0
+- objects created 32, recycled 739775
+- offered 26601/s, achieved 21993/s, FIFO violations 653
+- wait    p50 926.9ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 928.0ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+deadpool protoboxed / burst (pool size 32, hold 1ms, bursts of 256 every 100ms, 32000 req/s at 100 %):
+- requests 76800, completed 76800, timeouts 0, errors 0
+- objects created 32, recycled 89568
+- offered 2560/s, achieved 2560/s, FIFO violations 2194
+- wait    p50 3.6ms, p90 7.2ms, p99 7.4ms, p99.9 7.5ms, max 7.8ms
+- latency p50 5.0ms, p90 8.8ms, p99 9.0ms, p99.9 9.1ms, max 9.4ms
+
+deadpool protoboxed / slow-create (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 20ms, 32000 req/s at 100 %):
+- requests 671032, completed 671032, timeouts 0, errors 0
+- objects created 32, recycled 671000
+- offered 22368/s, achieved 22368/s, FIFO violations 19
+- wait    p50 1.1µs, p90 1.8µs, p99 223.1µs, p99.9 11.7ms, max 21.8ms
+- latency p50 753.7µs, p90 2.4ms, p99 4.9ms, p99.9 12.9ms, max 25.4ms
+
+deadpool protoboxed / failing-recycle (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 5ms, every 100th recycle fails, 32000 req/s at 100 %):
+- requests 670312, completed 670312, timeouts 0, errors 0
+- objects created 7855, recycled 782351
+- offered 22344/s, achieved 22344/s, FIFO violations 6707
+- wait    p50 1.1µs, p90 25.1µs, p99 1.2ms, p99.9 6.3ms, max 7.3ms
+- latency p50 774.7µs, p90 2.5ms, p99 6.1ms, p99.9 8.5ms, max 15.1ms
+
+Results written to results/realistic/deadpool-protoboxed.json
+worker threads: 16, duration: 30s, warm-up: 5s
+
+deadpool nextboxed / undersubscribed (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 32000 req/s at 100 %):
+- requests 479227, completed 479227, timeouts 0, errors 0
+- objects created 32, recycled 559209
+- offered 15974/s, achieved 15974/s, FIFO violations 0
+- wait    p50 990.0ns, p90 1.5µs, p99 1.9µs, p99.9 7.6µs, max 208.3µs
+- latency p50 745.0µs, p90 2.4ms, p99 4.7ms, p99.9 7.1ms, max 13.5ms
+
+deadpool nextboxed / saturation (pool size 16, hold 500µs, 1 % 5ms, 90 % of capacity, 29358 req/s at 100 %):
+- requests 790934, completed 790934, timeouts 0, errors 0
+- objects created 16, recycled 923297
+- offered 26364/s, achieved 26364/s, FIFO violations 80
+- wait    p50 235.3µs, p90 1.2ms, p99 2.5ms, p99.9 3.5ms, max 4.5ms
+- latency p50 791.6µs, p90 1.8ms, p99 5.0ms, p99.9 6.2ms, max 9.2ms
+
+deadpool nextboxed / saturation-micro (pool size 8, hold 200µs, 90 % of capacity, 40000 req/s at 100 %):
+- requests 1078054, completed 1057625, timeouts 20429, errors 0
+- objects created 8, recycled 1238333
+- offered 35935/s, achieved 35254/s, FIFO violations 421
+- wait    p50 898.6ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 899.2ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+deadpool nextboxed / overload (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 150 % in the middle third, 32000 req/s at 100 %):
+- requests 798034, completed 659785, timeouts 138249, errors 0
+- objects created 32, recycled 739767
+- offered 26601/s, achieved 21993/s, FIFO violations 652
+- wait    p50 928.5ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 930.1ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+deadpool nextboxed / burst (pool size 32, hold 1ms, bursts of 256 every 100ms, 32000 req/s at 100 %):
+- requests 76800, completed 76800, timeouts 0, errors 0
+- objects created 32, recycled 89568
+- offered 2560/s, achieved 2560/s, FIFO violations 14
+- wait    p50 3.4ms, p90 7.4ms, p99 7.5ms, p99.9 7.6ms, max 7.6ms
+- latency p50 4.8ms, p90 8.9ms, p99 9.0ms, p99.9 9.0ms, max 9.1ms
+
+deadpool nextboxed / slow-create (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 20ms, 32000 req/s at 100 %):
+- requests 671032, completed 671032, timeouts 0, errors 0
+- objects created 32, recycled 671000
+- offered 22368/s, achieved 22368/s, FIFO violations 24
+- wait    p50 1.1µs, p90 1.8µs, p99 222.8µs, p99.9 11.4ms, max 21.3ms
+- latency p50 752.6µs, p90 2.4ms, p99 4.9ms, p99.9 12.6ms, max 25.1ms
+
+deadpool nextboxed / failing-recycle (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 5ms, every 100th recycle fails, 32000 req/s at 100 %):
+- requests 670312, completed 670312, timeouts 0, errors 0
+- objects created 7855, recycled 782351
+- offered 22344/s, achieved 22344/s, FIFO violations 6704
+- wait    p50 1.0µs, p90 24.7µs, p99 1.3ms, p99.9 6.2ms, max 7.3ms
+- latency p50 774.7µs, p90 2.5ms, p99 6.1ms, p99.9 8.5ms, max 16.2ms
+
+Results written to results/realistic/deadpool-nextboxed.json
+worker threads: 16, duration: 30s, warm-up: 5s
+
+deadpool next / undersubscribed (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 32000 req/s at 100 %):
+- requests 479227, completed 479227, timeouts 0, errors 0
+- objects created 32, recycled 559209
+- offered 15974/s, achieved 15974/s, FIFO violations 0
+- wait    p50 1.2µs, p90 1.8µs, p99 2.2µs, p99.9 8.8µs, max 205.6µs
+- latency p50 747.0µs, p90 2.4ms, p99 4.7ms, p99.9 7.1ms, max 13.5ms
+
+deadpool next / saturation (pool size 16, hold 500µs, 1 % 5ms, 90 % of capacity, 29358 req/s at 100 %):
+- requests 790934, completed 790934, timeouts 0, errors 0
+- objects created 16, recycled 923297
+- offered 26364/s, achieved 26364/s, FIFO violations 83
+- wait    p50 235.6µs, p90 1.2ms, p99 2.5ms, p99.9 3.5ms, max 4.5ms
+- latency p50 790.5µs, p90 1.8ms, p99 5.0ms, p99.9 6.2ms, max 9.1ms
+
+deadpool next / saturation-micro (pool size 8, hold 200µs, 90 % of capacity, 40000 req/s at 100 %):
+- requests 1078054, completed 1062160, timeouts 15894, errors 0
+- objects created 8, recycled 1242868
+- offered 35935/s, achieved 35405/s, FIFO violations 541
+- wait    p50 733.5ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 733.5ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+deadpool next / overload (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 150 % in the middle third, 32000 req/s at 100 %):
+- requests 798034, completed 659770, timeouts 138264, errors 0
+- objects created 32, recycled 739752
+- offered 26601/s, achieved 21992/s, FIFO violations 636
+- wait    p50 928.5ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 929.6ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+deadpool next / burst (pool size 32, hold 1ms, bursts of 256 every 100ms, 32000 req/s at 100 %):
+- requests 76800, completed 76800, timeouts 0, errors 0
+- objects created 32, recycled 89568
+- offered 2560/s, achieved 2560/s, FIFO violations 26
+- wait    p50 3.6ms, p90 7.4ms, p99 7.6ms, p99.9 7.6ms, max 7.8ms
+- latency p50 5.0ms, p90 8.8ms, p99 9.0ms, p99.9 9.1ms, max 9.3ms
+
+deadpool next / slow-create (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 20ms, 32000 req/s at 100 %):
+- requests 671032, completed 671032, timeouts 0, errors 0
+- objects created 32, recycled 671000
+- offered 22368/s, achieved 22368/s, FIFO violations 20
+- wait    p50 1.1µs, p90 1.7µs, p99 220.7µs, p99.9 11.1ms, max 21.1ms
+- latency p50 750.6µs, p90 2.4ms, p99 4.9ms, p99.9 12.4ms, max 24.9ms
+
+deadpool next / failing-recycle (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 5ms, every 100th recycle fails, 32000 req/s at 100 %):
+- requests 670312, completed 670312, timeouts 0, errors 0
+- objects created 7855, recycled 782351
+- offered 22344/s, achieved 22344/s, FIFO violations 6705
+- wait    p50 1.1µs, p90 23.1µs, p99 1.2ms, p99.9 6.3ms, max 7.1ms
+- latency p50 771.1µs, p90 2.5ms, p99 6.1ms, p99.9 8.5ms, max 15.9ms
+
+Results written to results/realistic/deadpool-next.json
+worker threads: 16, duration: 30s, warm-up: 5s
+
+deadpool 0.13 / undersubscribed (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 32000 req/s at 100 %):
+- requests 479227, completed 479227, timeouts 0, errors 0
+- objects created 32, recycled 559209
+- offered 15974/s, achieved 15974/s, FIFO violations 0
+- wait    p50 1.3µs, p90 1.8µs, p99 2.3µs, p99.9 8.7µs, max 189.3µs
+- latency p50 747.5µs, p90 2.4ms, p99 4.7ms, p99.9 7.1ms, max 13.5ms
+
+deadpool 0.13 / saturation (pool size 16, hold 500µs, 1 % 5ms, 90 % of capacity, 29358 req/s at 100 %):
+- requests 790934, completed 790934, timeouts 0, errors 0
+- objects created 16, recycled 923297
+- offered 26364/s, achieved 26364/s, FIFO violations 47
+- wait    p50 250.1µs, p90 1.2ms, p99 2.6ms, p99.9 3.5ms, max 4.5ms
+- latency p50 807.9µs, p90 1.9ms, p99 5.0ms, p99.9 6.3ms, max 9.2ms
+
+deadpool 0.13 / saturation-micro (pool size 8, hold 200µs, 90 % of capacity, 40000 req/s at 100 %):
+- requests 1078054, completed 1053756, timeouts 24298, errors 0
+- objects created 8, recycled 1234464
+- offered 35935/s, achieved 35125/s, FIFO violations 523
+- wait    p50 958.9ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 959.4ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+deadpool 0.13 / overload (pool size 32, hold exponential, mean 1ms, 50 % of capacity, 150 % in the middle third, 32000 req/s at 100 %):
+- requests 798034, completed 660250, timeouts 137784, errors 0
+- objects created 32, recycled 740232
+- offered 26601/s, achieved 22008/s, FIFO violations 684
+- wait    p50 917.5ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+- latency p50 919.1ms, p90 1.0s, p99 1.0s, p99.9 1.0s, max 1.0s
+
+deadpool 0.13 / burst (pool size 32, hold 1ms, bursts of 256 every 100ms, 32000 req/s at 100 %):
+- requests 76800, completed 76800, timeouts 0, errors 0
+- objects created 32, recycled 89568
+- offered 2560/s, achieved 2560/s, FIFO violations 207
+- wait    p50 3.4ms, p90 7.4ms, p99 7.5ms, p99.9 7.6ms, max 7.7ms
+- latency p50 4.8ms, p90 8.8ms, p99 9.0ms, p99.9 9.0ms, max 9.1ms
+
+deadpool 0.13 / slow-create (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 20ms, 32000 req/s at 100 %):
+- requests 671032, completed 671032, timeouts 0, errors 0
+- objects created 32, recycled 671000
+- offered 22368/s, achieved 22368/s, FIFO violations 20
+- wait    p50 1.1µs, p90 1.9µs, p99 224.1µs, p99.9 11.8ms, max 21.9ms
+- latency p50 754.2µs, p90 2.4ms, p99 4.9ms, p99.9 13.0ms, max 25.5ms
+
+deadpool 0.13 / failing-recycle (pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 5ms, every 100th recycle fails, 32000 req/s at 100 %):
+- requests 670312, completed 670312, timeouts 0, errors 0
+- objects created 7855, recycled 782351
+- offered 22344/s, achieved 22344/s, FIFO violations 6705
+- wait    p50 1.3µs, p90 28.5µs, p99 1.3ms, p99.9 6.3ms, max 7.4ms
+- latency p50 776.7µs, p90 2.5ms, p99 6.1ms, p99.9 8.5ms, max 15.5ms
+
+Results written to results/realistic/deadpool-0.13.json

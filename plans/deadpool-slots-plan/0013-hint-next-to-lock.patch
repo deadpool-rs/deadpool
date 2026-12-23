@@ -1,0 +1,39 @@
+diff --git a/crates/deadpool/src/managed/slots.rs b/crates/deadpool/src/managed/slots.rs
+index 1b4a69f..53b06d0 100644
+--- a/crates/deadpool/src/managed/slots.rs
++++ b/crates/deadpool/src/managed/slots.rs
+@@ -70,14 +70,17 @@ pub(crate) enum TryAcquireError {
+     NoPermits,
+ }
+ 
++/// `repr(C)` keeps `saturated` right before the lock word. Both are
++/// written by the lock holder, so they should share a cache line.
+ #[derive(Debug)]
++#[repr(C)]
+ pub(crate) struct Slots<T> {
+-    state: Mutex<State<T>>,
+     /// Whether a new task would have to wait: all slots are held (tasks are
+     /// only queued in that case). Mirrors the state as of the last unlock,
+     /// so it's only a hint. It lets a `get()` which will wait anyway skip
+     /// the fast path and lock the state once instead of twice.
+     saturated: AtomicBool,
++    state: Mutex<State<T>>,
+ }
+ 
+ #[derive(Debug)]
+@@ -186,6 +189,7 @@ fn pop<T>(queue: &mut VecDeque<T>, queue_mode: QueueMode) -> Option<T> {
+ impl<T> Slots<T> {
+     pub(crate) fn new(max_size: usize) -> Self {
+         Self {
++            saturated: AtomicBool::new(max_size == 0),
+             state: Mutex::new(State {
+                 ready: None,
+                 stale: VecDeque::with_capacity(max_size),
+@@ -196,7 +200,6 @@ impl<T> Slots<T> {
+                 closed: false,
+                 waiters: Waiters::new(),
+             }),
+-            saturated: AtomicBool::new(max_size == 0),
+         }
+     }
+ 

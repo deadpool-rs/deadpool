@@ -1,0 +1,169 @@
+diff --git a/crates/deadpool/src/managed/pool.rs b/crates/deadpool/src/managed/pool.rs
+index 26273fe..30b3d9f 100644
+--- a/crates/deadpool/src/managed/pool.rs
++++ b/crates/deadpool/src/managed/pool.rs
+@@ -108,29 +108,36 @@ impl<M: Manager, W: From<Object<M>>> Pool<M, W> {
+ 
+         // Fast path: try to grab a slot without creating an `Acquire`
+         // future (and possibly a timer).
+-        let (mut permit, mut idle_obj) =
+-            match self.inner.slots.try_acquire(self.inner.config.queue_mode) {
+-                Ok(acquired) => acquired,
+-                Err(TryAcquireError::Closed) => return Err(PoolError::Closed),
+-                Err(TryAcquireError::NoPermits) if non_blocking => {
+-                    return Err(PoolError::Timeout(TimeoutType::Wait));
+-                }
+-                Err(TryAcquireError::NoPermits) => {
+-                    apply_timeout(
+-                        self.inner.runtime,
+-                        TimeoutType::Wait,
+-                        timeouts.wait,
+-                        async {
+-                            self.inner
+-                                .slots
+-                                .acquire(self.inner.config.queue_mode)
+-                                .await
+-                                .map_err(|_| PoolError::Closed)
+-                        },
+-                    )
+-                    .await?
+-                }
+-            };
++        // A `get()` which will wait anyway skips it: the `Acquire` future
++        // locks the state only once to enqueue the task. The hint can be
++        // stale, a non-blocking `get()` always tries.
++        let fast_path = if !non_blocking && self.inner.slots.is_saturated() {
++            Err(TryAcquireError::NoPermits)
++        } else {
++            self.inner.slots.try_acquire(self.inner.config.queue_mode)
++        };
++        let (mut permit, mut idle_obj) = match fast_path {
++            Ok(acquired) => acquired,
++            Err(TryAcquireError::Closed) => return Err(PoolError::Closed),
++            Err(TryAcquireError::NoPermits) if non_blocking => {
++                return Err(PoolError::Timeout(TimeoutType::Wait));
++            }
++            Err(TryAcquireError::NoPermits) => {
++                apply_timeout(
++                    self.inner.runtime,
++                    TimeoutType::Wait,
++                    timeouts.wait,
++                    async {
++                        self.inner
++                            .slots
++                            .acquire(self.inner.config.queue_mode)
++                            .await
++                            .map_err(|_| PoolError::Closed)
++                    },
++                )
++                .await?
++            }
++        };
+ 
+         let inner_obj = loop {
+             let inner_obj = match idle_obj {
+diff --git a/crates/deadpool/src/managed/slots.rs b/crates/deadpool/src/managed/slots.rs
+index 717f983..1b4a69f 100644
+--- a/crates/deadpool/src/managed/slots.rs
++++ b/crates/deadpool/src/managed/slots.rs
+@@ -46,8 +46,12 @@
+ use std::{
+     collections::VecDeque,
+     future::Future,
++    ops::{Deref, DerefMut},
+     pin::Pin,
+-    sync::{Arc, Mutex, MutexGuard, PoisonError},
++    sync::{
++        Arc, Mutex, MutexGuard, PoisonError,
++        atomic::{AtomicBool, Ordering},
++    },
+     task::{Context, Poll, Waker},
+ };
+ 
+@@ -69,6 +73,11 @@ pub(crate) enum TryAcquireError {
+ #[derive(Debug)]
+ pub(crate) struct Slots<T> {
+     state: Mutex<State<T>>,
++    /// Whether a new task would have to wait: all slots are held (tasks are
++    /// only queued in that case). Mirrors the state as of the last unlock,
++    /// so it's only a hint. It lets a `get()` which will wait anyway skip
++    /// the fast path and lock the state once instead of twice.
++    saturated: AtomicBool,
+ }
+ 
+ #[derive(Debug)]
+@@ -187,11 +196,21 @@ impl<T> Slots<T> {
+                 closed: false,
+                 waiters: Waiters::new(),
+             }),
++            saturated: AtomicBool::new(max_size == 0),
+         }
+     }
+ 
+-    fn lock(&self) -> MutexGuard<'_, State<T>> {
+-        self.state.lock().unwrap()
++    fn lock(&self) -> StateGuard<'_, T> {
++        StateGuard {
++            state: self.state.lock().unwrap(),
++            saturated: &self.saturated,
++        }
++    }
++
++    /// Whether a new task would most likely have to wait. See
++    /// [`Slots::saturated`].
++    pub(crate) fn is_saturated(&self) -> bool {
++        self.saturated.load(Ordering::Relaxed)
+     }
+ 
+     /// Waits for a slot to become available. This is fair: slots are
+@@ -432,6 +451,37 @@ impl<T> Slots<T> {
+     }
+ }
+ 
++/// Locked state of [`Slots`]. Updates the `saturated` hint on unlock.
++struct StateGuard<'a, T> {
++    state: MutexGuard<'a, State<T>>,
++    saturated: &'a AtomicBool,
++}
++
++impl<T> Deref for StateGuard<'_, T> {
++    type Target = State<T>;
++
++    fn deref(&self) -> &State<T> {
++        &self.state
++    }
++}
++
++impl<T> DerefMut for StateGuard<'_, T> {
++    fn deref_mut(&mut self) -> &mut State<T> {
++        &mut self.state
++    }
++}
++
++impl<T> Drop for StateGuard<'_, T> {
++    fn drop(&mut self) {
++        // Runs before the mutex is unlocked. Only written on change so the
++        // cache line isn't dirtied by every unlock.
++        let saturated = self.state.held >= self.state.max_size;
++        if saturated != self.saturated.load(Ordering::Relaxed) {
++            self.saturated.store(saturated, Ordering::Relaxed);
++        }
++    }
++}
++
+ /// Future returned by [`Slots::acquire`].
+ ///
+ /// Dropping it gives up the place in the queue. A slot which was already
+@@ -1737,6 +1787,12 @@ mod tests {
+         }
+         assert_eq!(queued == 0, state.waiters.is_empty(), "queue ({ctx})");
+         assert_eq!(state.waiters.len as usize, queued, "queue length ({ctx})");
++        // Nothing changed since the last unlock, so the hint is exact.
++        assert_eq!(
++            slots.is_saturated(),
++            state.held >= state.max_size,
++            "saturated hint ({ctx})"
++        );
+         assert_eq!(
+             (state.held as usize),
+             granted.len() + held.len() + leased.len(),

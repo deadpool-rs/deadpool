@@ -1,0 +1,97 @@
+diff --git a/crates/deadpool/src/managed/object.rs b/crates/deadpool/src/managed/object.rs
+index 8f23847..6519810 100644
+--- a/crates/deadpool/src/managed/object.rs
++++ b/crates/deadpool/src/managed/object.rs
+@@ -13,7 +13,7 @@ use crate::managed::{Manager, Metrics, Pool, WeakPool};
+ #[must_use]
+ pub struct Object<M: Manager> {
+     /// The actual object
+-    pub(crate) inner: Option<ObjectInner<M>>,
++    pub(crate) inner: Option<Box<ObjectInner<M>>>,
+ 
+     /// Pool to return the pooled object to.
+     pub(crate) pool: WeakPool<M>,
+@@ -52,7 +52,8 @@ impl<M: Manager> Object<M> {
+     /// size of the [`Pool`].
+     #[must_use]
+     pub fn take(mut this: Self) -> M::Type {
+-        let mut inner = this.inner.take().unwrap().obj;
++        let inner = this.inner.take().unwrap();
++        let mut inner = inner.obj;
+         if let Some(pool) = Object::pool(&this) {
+             pool.inner.detach_object(&mut inner)
+         }
+diff --git a/crates/deadpool/src/managed/pool.rs b/crates/deadpool/src/managed/pool.rs
+index 83a77fa..95ef1c8 100644
+--- a/crates/deadpool/src/managed/pool.rs
++++ b/crates/deadpool/src/managed/pool.rs
+@@ -164,9 +164,9 @@ impl<M: Manager, W: From<Object<M>>> Pool<M, W> {
+     async fn try_recycle(
+         &self,
+         timeouts: &Timeouts,
+-        permit: &mut Permit<'_, ObjectInner<M>>,
+-        inner_obj: ObjectInner<M>,
+-    ) -> Result<Option<ObjectInner<M>>, PoolError<M::Error>> {
++        permit: &mut Permit<'_, Box<ObjectInner<M>>>,
++        inner_obj: Box<ObjectInner<M>>,
++    ) -> Result<Option<Box<ObjectInner<M>>>, PoolError<M::Error>> {
+         let mut unready_obj = UnreadyObject {
+             inner: Some(inner_obj),
+             permit,
+@@ -211,9 +211,9 @@ impl<M: Manager, W: From<Object<M>>> Pool<M, W> {
+     async fn try_create(
+         &self,
+         timeouts: &Timeouts,
+-        permit: &mut Permit<'_, ObjectInner<M>>,
+-    ) -> Result<Option<ObjectInner<M>>, PoolError<M::Error>> {
+-        let inner_obj = ObjectInner {
++        permit: &mut Permit<'_, Box<ObjectInner<M>>>,
++    ) -> Result<Option<Box<ObjectInner<M>>>, PoolError<M::Error>> {
++        let inner_obj = Box::new(ObjectInner {
+             obj: apply_timeout(
+                 self.inner.runtime,
+                 TimeoutType::Create,
+@@ -223,7 +223,7 @@ impl<M: Manager, W: From<Object<M>>> Pool<M, W> {
+             .await?,
+             id: self.inner.next_id.fetch_add(1, Ordering::Relaxed),
+             metrics: Metrics::default(),
+-        };
++        });
+         if let Some(mut evicted) = permit.occupy() {
+             self.inner.manager.detach(&mut evicted.obj);
+         }
+@@ -385,7 +385,7 @@ impl<M: Manager, W: From<Object<M>>> WeakPool<M, W> {
+ pub(crate) struct PoolInner<M: Manager> {
+     manager: M,
+     next_id: AtomicUsize,
+-    slots: Slots<ObjectInner<M>>,
++    slots: Slots<Box<ObjectInner<M>>>,
+     /// Number of [`Pool`] users. A user is both a future which is waiting for an [`Object`] or one
+     /// with an [`Object`] which hasn't been returned, yet.
+     users: AtomicUsize,
+@@ -413,7 +413,7 @@ where
+ }
+ 
+ impl<M: Manager> PoolInner<M> {
+-    pub(crate) fn return_object(&self, inner: ObjectInner<M>) {
++    pub(crate) fn return_object(&self, inner: Box<ObjectInner<M>>) {
+         let _ = self.users.fetch_sub(1, Ordering::Relaxed);
+         if let Some(mut inner) = self.slots.release(inner) {
+             self.manager.detach(&mut inner.obj);
+@@ -430,13 +430,13 @@ impl<M: Manager> PoolInner<M> {
+ /// before being [ready](UnreadyObject::ready) the object is discarded and
+ /// its slot vacated.
+ struct UnreadyObject<'a, 'b, M: Manager> {
+-    inner: Option<ObjectInner<M>>,
+-    permit: &'a mut Permit<'b, ObjectInner<M>>,
++    inner: Option<Box<ObjectInner<M>>>,
++    permit: &'a mut Permit<'b, Box<ObjectInner<M>>>,
+     manager: &'a M,
+ }
+ 
+ impl<M: Manager> UnreadyObject<'_, '_, M> {
+-    fn ready(mut self) -> ObjectInner<M> {
++    fn ready(mut self) -> Box<ObjectInner<M>> {
+         self.inner.take().unwrap()
+     }
+     fn inner(&mut self) -> &mut ObjectInner<M> {

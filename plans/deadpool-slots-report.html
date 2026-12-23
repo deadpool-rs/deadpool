@@ -1,0 +1,576 @@
+<title>deadpool Slots Redesign</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column (~70ch) with wide tables and code allowed to break out to ~1040px; a sticky contents rail on wide screens. */
+:root {
+  --bg: #f6f7f8;
+  --paper: #ffffff;
+  --fg: #16191d;
+  --muted: #5a626c;
+  --line: #d9dde2;
+  --accent: #0f6b6e;
+  --accent-soft: #e2f0f0;
+  --code-bg: #eef1f3;
+  --good: #1f7a3a;
+  --good-soft: #e3f2e7;
+  --bad: #b23a2e;
+  --bad-soft: #f8e5e2;
+  --warn: #8a5a00;
+  --warn-soft: #fbf0d9;
+  --gain: #2a78d6;
+  --loss: #e34948;
+  --mid: #f0efec;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-label: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131619; --paper: #1a1e22; --fg: #e6e9ec; --muted: #9aa3ad; --line: #2e353c;
+    --accent: #5cc3c4; --accent-soft: #163536; --code-bg: #20262b;
+    --good: #5fcf7c; --good-soft: #17301f; --bad: #f08a7e; --bad-soft: #3a1f1c;
+    --warn: #e8b85a; --warn-soft: #362a12; --gain: #3987e5; --loss: #e66767; --mid: #383835;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #131619; --paper: #1a1e22; --fg: #e6e9ec; --muted: #9aa3ad; --line: #2e353c;
+  --accent: #5cc3c4; --accent-soft: #163536; --code-bg: #20262b;
+  --good: #5fcf7c; --good-soft: #17301f; --bad: #f08a7e; --bad-soft: #3a1f1c;
+  --warn: #e8b85a; --warn-soft: #362a12; --gain: #3987e5; --loss: #e66767; --mid: #383835;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 16px; line-height: 1.6; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 2.5rem 4rem;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 2rem; }
+@media (min-width: 1100px) { .wrap { grid-template-columns: 200px minmax(0, 1fr); } }
+nav.toc { font-family: var(--font-label); font-size: 0.85rem; }
+nav.toc ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.35rem; }
+nav.toc a { color: var(--muted); text-decoration: none; }
+nav.toc a:hover, nav.toc a:focus-visible { color: var(--accent); }
+@media (min-width: 1100px) { nav.toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 1.5rem); align-self: start; } }
+@media (max-width: 1099px) { nav.toc { display: none; } }
+main { min-width: 0; display: grid; gap: 3rem; }
+main > section, header.top { display: grid; gap: 1rem; min-width: 0; }
+.prose { max-width: 70ch; }
+h1, h2, h3 { font-family: var(--font-body); font-weight: 600; line-height: 1.2; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(1.9rem, 4vw, 2.6rem); letter-spacing: -0.01em; }
+h2 { font-size: 1.55rem; padding-top: 0.5rem; border-top: 1px solid var(--line); }
+h3 { font-size: 1.15rem; margin-top: 0.5rem; }
+p, ul, ol { margin: 0; }
+ul.list, ol.list { padding-left: 1.25rem; display: grid; gap: 0.4rem; }
+.eyebrow { font-family: var(--font-label); text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.78rem; color: var(--accent); font-weight: 600; }
+.lede { font-size: 1.12rem; color: var(--muted); max-width: 68ch; }
+.meta { font-family: var(--font-label); font-size: 0.85rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
+a { color: var(--accent); }
+code { font-family: var(--font-mono); font-size: 0.88em; background: var(--code-bg); padding: 0.08em 0.3em; border-radius: 3px; }
+pre { margin: 0; background: var(--code-bg); border: 1px solid var(--line); border-radius: 6px; padding: 0.9rem 1rem; overflow-x: auto; font-size: 0.84rem; line-height: 1.5; }
+pre code { background: none; padding: 0; font-size: inherit; }
+figure { margin: 0; display: grid; gap: 0.4rem; min-width: 0; }
+figcaption { font-size: 0.85rem; color: var(--muted); max-width: 75ch; }
+.k { color: var(--accent); } .c { color: var(--muted); font-style: italic; }
+.verdict { background: var(--paper); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; padding: 1.1rem 1.25rem; display: grid; gap: 0.6rem; max-width: 80ch; }
+.verdict h2 { border: 0; padding: 0; font-size: 1.2rem; }
+.tablebox { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); }
+table { border-collapse: collapse; width: 100%; font-size: 0.88rem; }
+th, td { padding: 0.45rem 0.7rem; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--font-label); font-weight: 600; color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.hl td { background: var(--accent-soft); }
+.pill { display: inline-block; font-family: var(--font-label); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.03em; padding: 0.1rem 0.5rem; border-radius: 999px; white-space: nowrap; }
+.p-core { background: var(--accent-soft); color: var(--accent); }
+.p-rec { background: var(--good-soft); color: var(--good); }
+.p-opt { background: var(--warn-soft); color: var(--warn); }
+.p-rej { background: var(--bad-soft); color: var(--bad); }
+.cell-bar { display: grid; grid-template-columns: 1fr 1fr; align-items: center; min-width: 120px; gap: 0; }
+.cell-bar .neg, .cell-bar .pos { height: 10px; display: flex; }
+.cell-bar .neg { justify-content: flex-end; border-right: 1px solid var(--muted); }
+.cell-bar .neg span { background: var(--loss); border-radius: 3px 0 0 3px; height: 100%; }
+.cell-bar .pos span { background: var(--gain); border-radius: 0 3px 3px 0; height: 100%; }
+.barcell { display: grid; grid-template-columns: 3.6rem 1fr; gap: 0.5rem; align-items: center; }
+.legend { display: flex; flex-wrap: wrap; gap: 1rem; font-size: 0.82rem; color: var(--muted); align-items: center; }
+.sw { display: inline-block; width: 12px; height: 10px; border-radius: 2px; vertical-align: middle; margin-right: 0.35rem; }
+.callout { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 0.9rem 1.1rem; display: grid; gap: 0.5rem; max-width: 80ch; }
+.callout.warn { border-left: 4px solid var(--warn); }
+.callout.good { border-left: 4px solid var(--good); }
+.grid2 { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.grid2 > * { min-width: 0; }
+.diagram { background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 1rem; overflow-x: auto; }
+.diagram svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.diagram text { font-family: var(--font-label); fill: var(--fg); }
+.diagram .lane { stroke: var(--line); stroke-dasharray: 4 4; }
+.diagram .box { fill: var(--paper); stroke: var(--muted); }
+.diagram .boxa { fill: var(--accent-soft); stroke: var(--accent); }
+.diagram .arrow { stroke: var(--fg); fill: none; stroke-width: 1.4; }
+.diagram .arrowhead { fill: var(--fg); }
+.diagram .lock { fill: var(--warn-soft); stroke: var(--warn); }
+.diagram .small { font-size: 12px; fill: var(--muted); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+html { scroll-behavior: smooth; }
+</style>
+
+<div class="wrap">
+<nav class="toc" aria-label="Contents">
+  <ol>
+    <li><a href="#verdict">Recommendation</a></li>
+    <li><a href="#problem">Why replace it</a></li>
+    <li><a href="#architecture">Architecture</a></li>
+    <li><a href="#code">Code walkthrough</a></li>
+    <li><a href="#correctness">Correctness</a></li>
+    <li><a href="#performance">Overhead benchmark</a></li>
+    <li><a href="#realistic">Realistic benchmark</a></li>
+    <li><a href="#fairness">Fairness under load</a></li>
+    <li><a href="#rejected">Rejected ideas</a></li>
+    <li><a href="#maintainability">Maintainability</a></li>
+    <li><a href="#open">Open points</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="top">
+  <p class="eyebrow">deadpool · managed pool · <code>Slots</code></p>
+  <h1>A single lock for deadpool's slots</h1>
+  <p class="lede">Why the semaphore-based <code>Slots</code> on the <code>managed-slots</code> branch should be replaced by one mutex holding the idle objects, the slot counter and a FIFO wait queue. Which of the follow-up patches earn their complexity, and what the measurements on a 48-thread server do and don't show.</p>
+  <div class="meta">
+    <span>Base commit <code>9d72577</code></span>
+    <span>Patches in <code>plans/deadpool-slots-plan/</code></span>
+    <span>Measured on kronos: AMD EPYC 7443, 24 cores / 48 threads, 4 CCDs</span>
+    <span>26 November 2026</span>
+  </div>
+</header>
+
+<section id="verdict" class="verdict">
+  <h2>Recommendation</h2>
+  <ul class="list">
+    <li><strong>Land the single-lock <code>Slots</code></strong> (<code>0001</code>) with the fast path and the boxed <code>ObjectInner</code> (<code>0002</code>, <code>0003</code>), the ready/stale structure for ahead-of-time work (<code>0004</code>), the removal of the <code>users</code> atomic (<code>0008</code>) and the fairness tests (<code>0009</code>). This is the architectural change. It removes a race, removes a second source of truth, and is what ahead-of-time creation and recycling need.</li>
+    <li><strong>Add the per-waiter signal and the queued hint</strong> (<code>0011</code>, <code>0012</code>, <code>0014</code>) as a separate, reviewable commit. They are structural (half the lock acquisitions per waiting <code>get()</code>), small, and turn an 18 % loss against the current branch under heavy contention into an 11 % gain. They make no measurable difference under realistic load.</li>
+    <li><strong>Add the loom tests</strong> (<code>0018</code>) with the core. They need no change to the code under test beyond a <code>cfg</code>-switched import.</li>
+    <li><strong>Keep <code>0015</code> (deliver after unlock) out for now.</strong> It's +23 % in the zero-hold microbenchmark with 128 workers, and the loom models now check its hand-off race over all interleavings, so correctness is no longer the concern. What remains is a fifth waiter state and more code to read, for a gain the realistic benchmark doesn't show. Kept as a documented patch that can be revisited.</li>
+    <li><strong>No spinning, no <code>parking_lot</code>, no alignment tricks.</strong> Measured and rejected.</li>
+    <li><code>0005</code>/<code>0006</code> (<code>u32</code> counters and keys) are optional: small and harmless, but a micro-optimization.</li>
+  </ul>
+</section>
+
+<section id="problem">
+  <h2>Why replace the semaphore-based <code>Slots</code></h2>
+  <div class="prose" style="display:grid;gap:0.8rem">
+    <p>On the branch, the pool's state lives in two places: a <code>Mutex</code> with the idle objects and a tokio <code>Semaphore</code> with the permits. Every operation has to keep both in sync, and every ordering of the two has a cost:</p>
+    <ul class="list">
+      <li><strong>Wake under the lock</strong> (what <code>9d72577</code> does): <code>add_permits</code> wakes the next waiter while the state mutex is held, and the woken task's first action is to take that same mutex. Measured: −11 % at 32/32, −43 % at 2/8, −10 % at 32/128 against 0.13.1.</li>
+      <li><strong>Add the permit after unlocking</strong> (0.13.1, and the stop-gap patch): fast, but a concurrent <code>resize</code> in that gap sees neither a free permit nor a held slot. With <code>max_size = 1</code> and <code>resize(0)</code> in the gap, one more <code>get()</code> succeeds on a pool of size 0. This is the #504 symptom, in a window of a few nanoseconds.</li>
+      <li><strong>Shrinking</strong> needs an <code>owed</code> counter for permits that can't be forgotten yet.</li>
+      <li><strong>Ahead-of-time work can't be expressed.</strong> The semaphore's wait queue knows one condition, "a permit is free". Taking a returned object while creating (#462) or a worker that creates objects for waiting tasks need other conditions. Each would need another primitive next to the mutex, with its own race window.</li>
+    </ul>
+    <p>One lock removes the choice. A slot is handed back, given to a waiter, or freed in one critical section, and the waker is called after unlocking without any state left to fix up.</p>
+  </div>
+</section>
+
+<section id="architecture">
+  <h2>Architecture</h2>
+  <div class="prose" style="display:grid;gap:0.8rem">
+    <p>Everything the pool needs to decide who gets a slot is in one <code>Mutex&lt;State&gt;</code>. The rules fit in four lines:</p>
+    <ol class="list">
+      <li>A slot can be acquired while <code>held &lt; max_size</code> <em>and nobody is queued</em>. Otherwise the task queues.</li>
+      <li>A returned object goes <strong>directly to the first waiter</strong>, together with its slot. <code>held</code> doesn't change, so there's no moment in which a newcomer could find a free slot.</li>
+      <li>If <code>held &gt; max_size</code> on return, the pool was shrunk: the slot ceases to exist and the object is disposed of. No <code>owed</code> counter.</li>
+      <li>Wakers are always woken after the lock is released.</li>
+    </ol>
+    <p>Invariant: <strong>tasks only wait while <code>held &gt;= max_size</code></strong>. The model test asserts it after every random step.</p>
+    <p>The wait queue is a doubly linked list stored in a <code>Vec</code> with indices instead of pointers and a free list. Enqueue, dequeue and cancelling an arbitrary waiter are O(1), and no <code>unsafe</code> code or pinned intrusive list is needed.</p>
+    <p>On top of that, <code>0011</code> gives each waiter a small <code>Arc&lt;Signal&gt;</code> (its own mutex plus the outcome). The releaser writes the grant into it and frees the queue node, so the woken task picks up its object <em>without</em> touching the shared lock again. Signals are reused through the free nodes, so the steady state doesn't allocate. <code>0012</code>/<code>0014</code> mirror "tasks are queued" in one <code>AtomicBool</code>, so a <code>get()</code> that will have to queue anyway skips the fast path and locks once instead of twice.</p>
+  </div>
+
+  <figure>
+    <div class="diagram" role="img" aria-label="Sequence of a get() that has to wait: task A locks the state and queues; task B returns an object, pops A from the queue, writes the grant into A's signal and unlocks, then wakes A; A locks only its own signal to pick up the object.">
+      <svg viewBox="0 0 760 330" width="760">
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrowhead"/></marker></defs>
+        <text x="110" y="22" text-anchor="middle" font-weight="600">Task A: get()</text>
+        <text x="380" y="22" text-anchor="middle" font-weight="600">Slots (one mutex)</text>
+        <text x="650" y="22" text-anchor="middle" font-weight="600">Task B: drop(object)</text>
+        <line class="lane" x1="110" y1="32" x2="110" y2="320"/>
+        <line class="lane" x1="380" y1="32" x2="380" y2="320"/>
+        <line class="lane" x1="650" y1="32" x2="650" y2="320"/>
+        <rect class="lock" x="300" y="48" width="160" height="44" rx="4"/>
+        <text x="380" y="67" text-anchor="middle">lock · held ≥ max_size</text>
+        <text x="380" y="84" text-anchor="middle" class="small">push A to the queue · unlock</text>
+        <path class="arrow" d="M110 70 H296" marker-end="url(#ah)"/>
+        <text x="200" y="62" text-anchor="middle" class="small">1st lock</text>
+        <text x="110" y="112" text-anchor="middle" class="small">Pending</text>
+        <rect class="lock" x="300" y="140" width="160" height="62" rx="4"/>
+        <text x="380" y="159" text-anchor="middle">lock · pop head (A)</text>
+        <text x="380" y="176" text-anchor="middle" class="small">grant → A's signal</text>
+        <text x="380" y="193" text-anchor="middle" class="small">held unchanged · unlock</text>
+        <path class="arrow" d="M650 170 H464" marker-end="url(#ah)"/>
+        <text x="560" y="162" text-anchor="middle" class="small">release</text>
+        <path class="arrow" d="M650 225 C 450 225, 300 240, 114 240" marker-end="url(#ah)"/>
+        <text x="420" y="222" text-anchor="middle" class="small">wake() after unlock</text>
+        <rect class="boxa" x="40" y="262" width="140" height="44" rx="4"/>
+        <text x="110" y="281" text-anchor="middle">lock A's signal only</text>
+        <text x="110" y="298" text-anchor="middle" class="small">take object · Ready</text>
+      </svg>
+    </div>
+    <figcaption>A <code>get()</code> that has to wait, with <code>0011</code> and <code>0014</code>: two acquisitions of the shared lock per cycle (enqueue, release). The semaphore version needs five on two mutexes; <code>0001</code> alone needs four.</figcaption>
+  </figure>
+
+  <h3>The patch stack</h3>
+  <div class="tablebox">
+    <table>
+      <thead><tr><th>Patch</th><th>What it does</th><th class="num">+ / − lines</th><th>Verdict</th></tr></thead>
+      <tbody>
+        <tr><td><code>0001</code></td><td>Single-lock <code>Slots</code>: idle objects, counters and FIFO wait queue in one mutex; direct hand-off.</td><td class="num">694 / 123</td><td><span class="pill p-core">core</span></td></tr>
+        <tr><td><code>0002</code></td><td><code>try_acquire</code> fast path in <code>timeout_get</code>: no <code>Acquire</code> future and no timer when a slot is free.</td><td class="num">30 / 23</td><td><span class="pill p-core">core</span></td></tr>
+        <tr><td><code>0003</code></td><td>Box <code>ObjectInner</code> once at creation instead of moving it by value ~10 times per cycle.</td><td class="num">15 / 14</td><td><span class="pill p-core">core</span></td></tr>
+        <tr><td><code>0004</code></td><td>Ready and stale idle queues, <code>creating</code> counter, <code>try_reserve</code>, <code>try_take_stale</code>, <code>put_ready</code>: the primitives ahead-of-time work needs.</td><td class="num">413 / 58</td><td><span class="pill p-core">core</span></td></tr>
+        <tr><td><code>0005</code>, <code>0006</code></td><td><code>u32</code> waiter keys and counters.</td><td class="num">80 / 59</td><td><span class="pill p-opt">optional</span></td></tr>
+        <tr><td><code>0008</code></td><td>Drop the <code>users</code> atomic (two contended RMWs per cycle); <code>status()</code> reads one locked snapshot.</td><td class="num">24 / 64</td><td><span class="pill p-core">core</span></td></tr>
+        <tr><td><code>0009</code></td><td>Fairness checks in the model test, <code>tests/managed_fairness.rs</code>.</td><td class="num">139 / 5</td><td><span class="pill p-core">core</span></td></tr>
+        <tr><td><code>0011</code></td><td>Per-waiter <code>Arc&lt;Signal&gt;</code>: lock-free pickup of a grant.</td><td class="num">116 / 65</td><td><span class="pill p-rec">recommended</span></td></tr>
+        <tr><td><code>0012</code> + <code>0014</code></td><td><code>queued</code> hint: a <code>get()</code> that must queue skips the fast path.</td><td class="num">107 / 49</td><td><span class="pill p-rec">recommended</span></td></tr>
+        <tr><td><code>0018</code></td><td>loom concurrency tests: seven models of the races between release, waiting, giving up, resize and close.</td><td class="num">244 / 4</td><td><span class="pill p-core">core</span></td></tr>
+        <tr><td><code>0015</code></td><td>Write the grant into the signal after unlocking; new <code>Abandoned</code> state for a waiter that gives up in between.</td><td class="num">181 / 86</td><td><span class="pill p-opt">not now</span></td></tr>
+        <tr><td><code>0007</code>, <code>0010</code>, <code>0013</code>, <code>0016</code>, <code>0017</code></td><td>Cache-line alignment, poll-once fast path, hint next to the lock word, spinning, <code>parking_lot</code>. See <a href="#rejected">Rejected ideas</a>.</td><td class="num">—</td><td><span class="pill p-rej">rejected</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="code">
+  <h2>Code walkthrough</h2>
+  <p class="prose">Excerpts from <code>crates/deadpool/src/managed/slots.rs</code> with the recommended stack applied (up to <code>0014</code>). Comments are shortened.</p>
+
+  <h3>The state</h3>
+<pre><code><span class="k">pub</span>(crate) <span class="k">struct</span> Slots&lt;T&gt; {
+    state: Mutex&lt;State&lt;T&gt;&gt;,
+    <span class="c">/// Whether tasks are queued, as of the last unlock. Read without the
+    /// lock, so it's only a hint.</span>
+    queued: AtomicBool,
+}
+
+<span class="k">struct</span> State&lt;T&gt; {
+    <span class="c">/// Recycled ahead of time. Allocated on first use.</span>
+    ready: Option&lt;Box&lt;VecDeque&lt;T&gt;&gt;&gt;,
+    <span class="c">/// Returned by a user, must be recycled before it's handed out</span>
+    stale: VecDeque&lt;T&gt;,
+    size: Count,      <span class="c">// idle + held objects</span>
+    max_size: Count,
+    held: Count,      <span class="c">// acquired + leased slots; may exceed max_size after a shrink</span>
+    creating: Count,  <span class="c">// acquired slots without an object</span>
+    closed: bool,
+    waiters: Waiters&lt;T&gt;,  <span class="c">// FIFO, in arrival order</span>
+}</code></pre>
+  <p class="prose">That is the whole state. There's no semaphore to keep in sync and no <code>owed</code> counter. <code>size + creating &lt; max_size</code> is the exact condition for "room to create one more object ahead of time", which the semaphore version could not express.</p>
+
+  <h3>Returning an object: direct hand-off</h3>
+<pre><code><span class="k">fn</span> release_to(&amp;<span class="k">self</span>, obj: T, ready: bool) -&gt; Option&lt;T&gt; {
+    <span class="k">let mut</span> state = <span class="k">self</span>.lock();
+    <span class="k">if</span> state.held &gt; state.max_size {
+        <span class="c">// The pool was shrunk while this slot was in use.</span>
+        state.held -= 1;
+        state.size -= 1;
+        <span class="k">return</span> Some(obj);
+    }
+    <span class="k">if let</span> Some(key) = state.waiters.pop_front() {
+        <span class="c">// The slot changes hands. `held` stays the same.</span>
+        <span class="k">let</span> waker = state.waiters.resolve(key, Waiter::Granted(Some(obj), ready));
+        drop(state);
+        waker.wake();
+        <span class="k">return</span> None;
+    }
+    state.held -= 1;
+    <span class="k">if</span> ready { state.ready.get_or_insert_default().push_back(obj); }
+    <span class="k">else</span> { state.stale.push_back(obj); }
+    None
+}</code></pre>
+  <p class="prose">This one function is why the design is fair by construction. A returned object never becomes idle while somebody is waiting, so there's nothing for a newcomer to take. Shrinking is a comparison, not a counter.</p>
+
+  <h3>Waiting and picking up</h3>
+<pre><code><span class="k">fn</span> poll(<span class="k">mut self</span>: Pin&lt;&amp;<span class="k">mut</span> Self&gt;, cx: &amp;<span class="k">mut</span> Context&lt;'_&gt;) -&gt; Poll&lt;Self::Output&gt; {
+    <span class="k">let</span> slots = <span class="k">self</span>.slots;
+    <span class="k">let</span> popped = <span class="k">match</span> &amp;<span class="k">self</span>.waiting {
+        None =&gt; {
+            <span class="k">let mut</span> state = slots.lock();
+            <span class="k">if</span> state.closed { <span class="k">return</span> Poll::Ready(Err(Closed)); }
+            <span class="k">if</span> state.held &gt;= state.max_size || !state.waiters.is_empty() {
+                <span class="k">let</span> waiting = state.waiters.push_back(cx.waker().clone());
+                drop(state);
+                <span class="k">self</span>.waiting = Some(waiting);
+                <span class="k">return</span> Poll::Pending;
+            }
+            state.held += 1;
+            state.creating += 1;
+            state.pop(<span class="k">self</span>.queue_mode)
+        }
+        <span class="c">// Only the signal of this waiter is locked: picking up a grant
+        // doesn't touch the shared state.</span>
+        Some((_, signal)) =&gt; {
+            <span class="k">let mut</span> waiter = signal.lock();
+            <span class="k">if let</span> Waiter::Waiting(waker) = &amp;<span class="k">mut</span> *waiter {
+                <span class="k">if</span> !waker.will_wake(cx.waker()) { waker.clone_from(cx.waker()); }
+                <span class="k">return</span> Poll::Pending;
+            }
+            <span class="k">let</span> outcome = std::mem::replace(&amp;<span class="k">mut</span> *waiter, Waiter::Free);
+            drop(waiter);
+            <span class="k">self</span>.waiting = None;
+            <span class="k">match</span> outcome {
+                Waiter::Granted(Some(obj), ready) =&gt; Some((obj, ready)),
+                Waiter::Granted(None, _) =&gt; slots.lock().pop(<span class="k">self</span>.queue_mode),
+                _ =&gt; <span class="k">return</span> Poll::Ready(Err(Closed)),
+            }
+        }
+    };
+    Poll::Ready(Ok(Permit::new(slots, popped)))
+}</code></pre>
+  <p class="prose">The first poll either takes a slot or queues, under one lock. The condition <code>!state.waiters.is_empty()</code> is the fairness rule: a newcomer never overtakes a queued task, even if a slot looks free. Cancellation (<code>Drop for Acquire</code>) leaves the queue if still queued, and passes a slot that was already granted on to the next waiter.</p>
+
+  <h3>The queued hint</h3>
+<pre><code><span class="k">impl</span>&lt;T&gt; Drop <span class="k">for</span> StateGuard&lt;'_, T&gt; {
+    <span class="k">fn</span> drop(&amp;<span class="k">mut self</span>) {
+        <span class="c">// Runs before the mutex is unlocked. Only written on change so the
+        // cache line isn't dirtied by every unlock.</span>
+        <span class="k">let</span> queued = !<span class="k">self</span>.state.waiters.is_empty();
+        <span class="k">if</span> queued != <span class="k">self</span>.queued.load(Ordering::Relaxed) {
+            <span class="k">self</span>.queued.store(queued, Ordering::Relaxed);
+        }
+    }
+}
+
+<span class="c">// pool.rs, Pool::timeout_get</span>
+<span class="k">let</span> fast_path = <span class="k">if</span> !non_blocking &amp;&amp; <span class="k">self</span>.inner.slots.has_waiters() {
+    Err(TryAcquireError::NoPermits)
+} <span class="k">else</span> {
+    <span class="k">self</span>.inner.slots.try_acquire(<span class="k">self</span>.inner.config.queue_mode)
+};</code></pre>
+  <p class="prose">The hint is maintained in one place, the lock guard, so no code path can forget it. It's only an optimization: a stale value costs one extra lock or one extra queueing decision, which is still made under the lock. Fairness never depends on it.</p>
+</section>
+
+<section id="correctness">
+  <h2>Correctness</h2>
+  <div class="grid2">
+    <div class="callout good">
+      <h3>What makes it hard to get wrong</h3>
+      <ul class="list">
+        <li>One source of truth. Every decision about a slot is made under one lock.</li>
+        <li>No <code>unsafe</code>, no intrusive list, no pinning, no new dependency.</li>
+        <li>One documented lock order: shared state before a waiter's signal.</li>
+        <li>Wakers are never called with a lock held.</li>
+        <li>The managed pool no longer depends on <code>tokio::sync</code>.</li>
+      </ul>
+    </div>
+    <div class="callout good">
+      <h3>How it's tested</h3>
+      <ul class="list">
+        <li>A randomized <strong>model test</strong> that starts, polls, cancels and resolves <code>Acquire</code> futures in random order and checks all counters, "nobody waits while a slot is free", and that nobody was served before an earlier arrival.</li>
+        <li><strong>Stress test</strong>: 64 tasks, 8 threads, 3 objects, cancellations; no object lost, duplicated or used twice.</li>
+        <li><code>tests/managed_fairness.rs</code>: FIFO order of 20 waiters through <code>Pool::get</code>, with cancellations, and no overtaking by a non-blocking <code>get()</code>. Also passes on the semaphore version.</li>
+        <li><strong>Mutation checks</strong>: serving the queue from the tail fails all three integration tests and the model test; an off-by-one in the hint condition is caught.</li>
+        <li><strong>loom models</strong> (<code>0018</code>): seven races run under every interleaving of 2–3 threads up to a preemption bound: hand-off, giving up during a release, passing a grant on, no overtaking while the waiter swaps its waker, shrink, grow and close during a release. Each ends with a check that no slot is held, nothing waits and every object is idle. A lost wake-up shows up as a deadlock. Runs in 0.2 s by default; 667,000 interleavings for the largest model at bound 8.</li>
+        <li><strong>Mutation checks of the loom models</strong>: losing the object on cancel, not waking, keeping a stale waker, cancelling without re-checking under the lock, and a stuck hint are each caught in under a second. One of them (cancelling without re-checking) was previously caught only by a timing-dependent integration test.</li>
+        <li>68 tests on the base commit, 88 with the recommended stack. <code>cargo clippy --all-targets</code> clean, MSRV 1.85 checked.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="callout warn">
+    <h3>Deliberate behaviour changes</h3>
+    <ul class="list">
+      <li>Waiting and the fast path no longer consume tokio's cooperative budget. A task looping over <code>get()</code> and drop with no other await point won't yield automatically. Any socket, channel or timer in the loop still forces the yield. Recommendation: mention it in the changelog. If it's ever needed, a single <code>consume_budget().await</code> at the start of <code>timeout_get</code> restores it.</li>
+      <li>An object handed to a waiter is in transit until that task runs. <code>retain</code> doesn't see it and <code>resize</code> can't evict it; it's disposed of on return if the pool is too small by then.</li>
+      <li><code>is_closed()</code> takes the lock (it was an atomic load).</li>
+    </ul>
+  </div>
+</section>
+
+<section id="performance">
+  <h2>Overhead benchmark</h2>
+  <div class="prose" style="display:grid;gap:0.8rem">
+    <p>The existing benchmark runs <code>get()</code> + drop in tight loops with zero hold time. It magnifies the cost of the pool's synchronization until nanoseconds show, and it shows how the pool behaves under maximal lock contention. It is <em>not</em> what an application sees.</p>
+    <p>Single-threaded, ns per <code>get()</code> + drop (best of runs on kronos, smaller is better):</p>
+  </div>
+  <div class="tablebox" style="max-width:760px">
+    <table>
+      <thead><tr><th>Variant</th><th class="num">uncontended</th><th class="num">128-byte object</th><th class="num">every get() waits</th></tr></thead>
+      <tbody>
+        <tr><td>0.13.1 (released)</td><td class="num">119</td><td class="num">219</td><td class="num">212</td></tr>
+        <tr><td><code>next</code> (branch as it is)</td><td class="num">124</td><td class="num">205</td><td class="num">219</td></tr>
+        <tr><td><code>next</code> + fast path + boxing</td><td class="num">80</td><td class="num">80</td><td class="num">200</td></tr>
+        <tr><td>single lock, core stack (<code>aotstatus</code>)</td><td class="num">74</td><td class="num">75</td><td class="num">171</td></tr>
+        <tr class="hl"><td>+ <code>0011</code> + <code>0012</code> + <code>0014</code> (recommended)</td><td class="num">75</td><td class="num">75</td><td class="num">185</td></tr>
+        <tr><td>+ <code>0015</code></td><td class="num">76</td><td class="num">76</td><td class="num">192</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="prose">Most of the single-threaded gain comes from boxing <code>ObjectInner</code> (<code>0003</code>, 15 lines), not from the lock. The signal costs about 14 ns on the single-threaded waiting path (an <code>Arc</code> and a second small mutex) and pays for itself as soon as threads contend.</p>
+
+  <p class="prose">Multi-threaded, median ops/s relative to the branch (<code>next</code>), 3 interleaved rounds on kronos. Pool size / workers. Variants are only compared within one run: the same variant moves up to 5 % between runs.</p>
+  <div class="legend"><span><span class="sw" style="background:var(--gain)"></span>faster than <code>next</code></span><span><span class="sw" style="background:var(--loss)"></span>slower than <code>next</code></span><span>bar scale: ±60 %, longer bars clipped</span></div>
+  <div class="tablebox" id="micro-table"></div>
+  <p class="prose" style="color:var(--muted);font-size:0.9rem">2/8 is bimodal for every variant (rounds of the same variant differ by up to 2.5×) and 8/8 is noisy; don't read single cells there. 0.13.1 can't finish the 128-worker configs within the benchmark's timeout. Raw data: <code>results-2026-11-26-kronos-full/ab/</code>, summary in <code>compare.txt</code>.</p>
+
+  <div class="callout">
+    <h3>Where the time goes under contention</h3>
+    <p>A <code>perf</code> profile at 32/128 shows about 80 % of CPU time in the kernel's futex hash-bucket spinlock, for both the semaphore version and the single lock. 48 threads put each other to sleep on one futex and wake each other up again. The pool's own code barely shows. So in this regime the number of lock acquisitions matters, and the length of the critical section hardly does. That is why <code>0011</code> (fewer acquisitions) helps and why everything else is noise.</p>
+  </div>
+</section>
+
+<section id="realistic">
+  <h2>Realistic benchmark</h2>
+  <div class="prose" style="display:grid;gap:0.8rem">
+    <p>The new <code>realistic</code> mode of <code>async-pool-benchmark</code> asks how an application behaves, not how fast the lock is. Requests arrive open-loop (seeded Poisson arrivals, identical for every pool), each one holds its object for simulated work done by a backend thread with a precise timer, and latency is measured from the intended start time so a slow pool can't hide its delays (no coordinated omission). Every <code>get()</code> has a 1 s timeout. 16 runtime worker threads, 30 s per scenario after 5 s of warm-up, two rounds in opposite order.</p>
+  </div>
+  <div class="tablebox">
+    <table id="realistic-table"></table>
+  </div>
+  <p class="prose" style="color:var(--muted);font-size:0.9rem">Wait time of <code>get()</code>, p99 and p99.9, mean of two rounds. The variant columns are the deadpool builds; bb8 0.9 and mobc 0.9 for reference.</p>
+
+  <div class="callout good">
+    <h3>What it shows</h3>
+    <ul class="list">
+      <li><strong>All deadpool variants are the same under realistic load.</strong> Every difference between them is smaller than the difference between two rounds of the same variant. A pool cycle costs about 1 µs; the work it guards costs 200 µs to 5 ms.</li>
+      <li>So the multi-threaded gains of <code>0011</code>–<code>0015</code> are real but only visible when dozens of threads do nothing but fight for the lock. That is the argument for keeping <code>0015</code> out: it buys nothing an application will see.</li>
+      <li>The single lock costs nothing either: no regression in any scenario against the branch or against 0.13.1.</li>
+      <li>mobc adds about 4 µs to every uncontended <code>get()</code>. bb8 isn't FIFO: in <code>saturation</code> about 260,000 of 790,000 requests were overtaken, and the instrumented run shows that happens inside bb8 itself.</li>
+    </ul>
+  </div>
+  <div class="callout warn">
+    <h3>Benchmark issues found in this run</h3>
+    <ul class="list" id="bench-issues">
+      <li><strong>saturation-micro was overloaded.</strong> With 8 objects held 200 µs, the measured cycle is about 227 µs, not 200 µs: the backend timer, the wake-ups and the hand-off add ~27 µs. "90 % of capacity" was really about 102 %, so every pool timed out tens of thousands of requests. The scenario only tells us that all deadpool variants sustain the same throughput under overload (35.2–35.4k/s; bb8 34.8k, mobc 34.0k).<br>Re-run at 75 % and 80 % (one round, kronos): no timeouts. At 75 % the wait p99 is 465–495 µs for every deadpool variant, 541 µs for bb8 and 665 µs for mobc. At 80 % it's 870–985 µs for deadpool, 1.1 ms for bb8 and 2.1 ms for mobc. The scenario now uses 80 %, about 91 % of the real capacity.</li>
+      <li><strong>Overload with a FIFO queue and a 1 s timeout</strong> means almost every request during the peak waits nearly the full second: the queue is always one timeout long. This is the same for every FIFO pool and not something the <code>Slots</code> design changes.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="fairness">
+  <h2>Fairness under load</h2>
+  <div class="prose" style="display:grid;gap:0.8rem">
+    <p>Fairness is a hard requirement, so the FIFO violations in the realistic run got a closer look. The benchmark counts a request as overtaken when one that called <code>get()</code> more than 20 µs later got its object more than 20 µs earlier. In the <code>burst</code> scenario (256 requests at once on a 32-object pool) the single-lock variants had 500 to 2,300 such violations per run, the semaphore-based branch about 30.</p>
+    <p>To find where the order changes, an instrumented build records two more timestamps per request: when the first poll of <code>get()</code> returns (the task is queued by then) and when the pool calls the task's waker. Run on kronos, 30 s per scenario, two rounds:</p>
+  </div>
+  <div class="tablebox">
+    <table>
+      <thead><tr><th>burst, per run</th><th class="num">violations as measured</th><th class="num">in the pool's own order<br>(queued → woken)</th><th class="num">call → queued<br>p99 / p99.9</th></tr></thead>
+      <tbody>
+        <tr><td>0.13.1</td><td class="num">44, 63</td><td class="num">0, 0</td><td class="num">9–14 / 18–25 µs</td></tr>
+        <tr><td><code>next</code></td><td class="num">47, 22</td><td class="num">0, 0</td><td class="num">7–11 / 15–22 µs</td></tr>
+        <tr><td>single lock, no signal (<code>0001</code>–<code>0003</code>)</td><td class="num">1,987, 2,333</td><td class="num">30, 0</td><td class="num">44–45 / 68–76 µs</td></tr>
+        <tr class="hl"><td>recommended (up to <code>0014</code>)</td><td class="num">1,677, 1,445</td><td class="num">1, 0</td><td class="num">37–38 / 62–64 µs</td></tr>
+        <tr><td>+ <code>0015</code></td><td class="num">644, 484</td><td class="num">0, 0</td><td class="num">25–27 / 42–44 µs</td></tr>
+        <tr><td>bb8 0.9</td><td class="num">3, 3</td><td class="num">0, 1</td><td class="num">9–10 / 14–15 µs</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="prose" style="display:grid;gap:0.8rem">
+    <p><strong>The queue itself is FIFO.</strong> Once a task is queued, the pool serves it in order: no violations in the pool's own order for any deadpool variant. This matches what the model test and <code>tests/managed_fairness.rs</code> assert.</p>
+    <p><strong>The order changes before the queue.</strong> 256 tasks arriving within a few microseconds on 16 threads all have to pass the one mutex to get queued. <code>std</code>'s mutex doesn't admit waiting threads in arrival order, so tasks that called <code>get()</code> within the same 40–70 µs can end up queued in a different order. The semaphore version spreads the same herd over a lock-free counter and two mutexes, so its window is about 10–20 µs and mostly falls under the 20 µs tolerance.</p>
+    <p><strong>What a user sees:</strong> nothing in the wait times. The burst p99 and p99.9 wait are the same for every variant (about 7.5 ms, the time to drain eight rounds of 32 objects), and no request waits longer than with the branch. The effect is limited to requests that arrive in the same tens of microseconds. Nobody is starved and nobody already queued is overtaken.</p>
+    <p>In <code>saturation</code> every deadpool variant shows 35–115 violations per run; all of them disappear when measured at the wake-up. They are the tokio scheduler running woken tasks in a different order, the same for every pool.</p>
+    <p><code>0015</code> halves the burst effect because it moves work out of the critical section, which shortens the time the herd needs to pass the lock. That is the only realistic effect of <code>0015</code> that showed up. It doesn't change the recommendation, but it's a reason to revisit <code>0015</code> or a smaller variant of it (preparing the waiter's signal before taking the lock) later.</p>
+    <p>A strict arrival order at the lock would need a fair (ticket or queue) lock, i.e. spinning or <code>unsafe</code>. Both were ruled out, and no pool in the comparison gives that guarantee either.</p>
+  </div>
+</section>
+
+<section id="rejected">
+  <h2>Rejected ideas</h2>
+  <div class="tablebox">
+    <table>
+      <thead><tr><th>Idea</th><th>Measured</th><th>Why rejected</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Spin before sleeping</strong> (<code>0016</code>): retry <code>try_lock</code> 5 times with short pauses before <code>Mutex::lock</code></td><td>+18 % at 32/128 on top of <code>0015</code></td><td>The spin length is tuned to one CPU (the latency of <code>pause</code> differs about 10× between generations). The gain exists only in the zero-hold microbenchmark, and on a busy server the spinning CPU time is taken from other tasks. No user-space spinning in the pool.</td></tr>
+        <tr><td><strong><code>parking_lot::Mutex</code></strong> (<code>0017</code>)</td><td>32/32: 0.22 vs 0.96 M ops/s; 32/128 timed out</td><td>Much worse on this machine, and an extra dependency.</td></tr>
+        <tr><td><strong>Align <code>Slots</code> to a cache line</strong> (<code>0007</code>)</td><td>within noise</td><td>No measurable effect; adds a layout annotation that would need justifying forever.</td></tr>
+        <tr><td><strong>Hint next to the lock word</strong> (<code>0013</code>)</td><td>slower</td><td>Readers of the hint then pull the contended lock's cache line. The hint must <em>not</em> share it.</td></tr>
+        <tr><td><strong>Poll the <code>Acquire</code> future once as the fast path</strong> (<code>0010</code>)</td><td>+10 ns on every uncontended <code>get()</code></td><td>Superseded by the queued hint, which keeps the uncontended path cheap.</td></tr>
+        <tr><td><strong>Deliver after unlock</strong> (<code>0015</code>)</td><td>+23 % at 32/128 and 16/128; 0 in the realistic benchmark</td><td>Not rejected, deferred. Its race is covered by the loom models, but it adds a fifth waiter state (<code>Abandoned</code>) and a hand-off that crosses the unlock, for a gain no application sees.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="maintainability">
+  <h2>Maintainability</h2>
+  <div class="prose" style="display:grid;gap:0.8rem">
+    <p><code>slots.rs</code> grows from 187 to about 610 lines of code with the recommended stack, plus about 200 lines of comments and 950 lines of tests (395 before). The growth is mostly the wait queue (which used to be inside tokio's semaphore), the ahead-of-time primitives (which didn't exist), and tests.</p>
+    <p>In exchange:</p>
+    <ul class="list">
+      <li>The pool's behaviour is defined in one file by one set of rules, readable without knowing tokio's <code>batch_semaphore</code>.</li>
+      <li>Ahead-of-time creation and recycling become a matter of calling <code>try_reserve</code> / <code>try_take_stale</code> / <code>put_ready</code>. No new primitive, no new race.</li>
+      <li>Every patch is separate and keeps the tests green, so the recommended stack can land as reviewable commits: core first, then the signal + hint commit, which could be reverted on its own.</li>
+      <li>The model test checks invariants rather than examples, so future changes to the queue are checked against the rules, not against what the current code happens to do.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="open">
+  <h2>Open points</h2>
+  <ul class="list prose">
+    <li>The benchmark repository's <code>realistic</code> mode is in the working tree, not committed. The overhead benchmark's managers now go through a shared <code>Connector</code>; with <code>Connector::NOOP</code> that is one branch per create/recycle.</li>
+    <li><code>saturation-micro</code> was recalibrated from 90 % to 80 % after this run (see above). The table shows the 90 % run.</li>
+    <li>The burst ordering effect (see <a href="#fairness">Fairness under load</a>) could be reduced by preparing the waiter's signal before taking the lock, the part of <code>0015</code> that matters there. Not tried yet.</li>
+    <li>The cooperative-budget change needs a changelog line.</li>
+    <li>The wait queue could later be shared with the <code>unmanaged</code> pool (still on tokio's semaphore) or extracted into a crate. <code>flag-bearer</code> (a generic fair semaphore with user-defined state) is the closest existing crate and worth a look first.</li>
+    <li>Ahead-of-time creation and recycling themselves (#167) are the next step; this work only provides the primitives.</li>
+  </ul>
+</section>
+</main>
+</div>
+
+<script>
+(function () {
+  var cfgs = ["1/1", "8/8", "32/32", "2/8", "8/32", "32/128", "16/128"];
+  var rows = [
+    ["0.13.1", [24, 2, 13, 13, 1, null, null]],
+    ["next + fast path + boxing", [132, 31, 4, -6, 17, -3, -7]],
+    ["single lock, core stack", [161, 27, 11, 203, -5, -18, -15]],
+    ["+ 0011 + 0012", [151, 20, 11, 132, 17, 10, 10]],
+    ["+ 0014 (recommended)", [165, 21, 11, 132, 18, 11, 9]],
+    ["+ 0015", [154, 28, 11, 31, 41, 35, 32]]
+  ];
+  var t = document.createElement("table");
+  var h = "<thead><tr><th>Variant vs next</th>" + cfgs.map(function (c) { return '<th class="num">' + c + "</th>"; }).join("") + "</tr></thead><tbody>";
+  rows.forEach(function (r) {
+    h += '<tr' + (r[0].indexOf("recommended") >= 0 ? ' class="hl"' : '') + '><td>' + r[0] + "</td>";
+    r[1].forEach(function (v, i) {
+      if (v === null) { h += '<td class="num" title="did not finish">n/a</td>'; return; }
+      var w = Math.min(Math.abs(v), 60) / 60 * 100;
+      var bar = '<div class="cell-bar" aria-hidden="true"><div class="neg">' + (v < 0 ? '<span style="width:' + w + '%"></span>' : '') + '</div><div class="pos">' + (v > 0 ? '<span style="width:' + w + '%"></span>' : '') + "</div></div>";
+      h += '<td class="num" title="' + r[0] + " at " + cfgs[i] + ": " + (v > 0 ? "+" : "") + v + ' % vs next"><div class="barcell"><span>' + (v > 0 ? "+" : "") + v + " %</span>" + bar + "</div></td>";
+    });
+    h += "</tr>";
+  });
+  t.innerHTML = h + "</tbody>";
+  document.getElementById("micro-table").appendChild(t);
+})();
+</script>
+<script>
+(function () {
+  var D = {"impls": ["0.13.1", "next", "core", "recommended", "+0015", "bb8", "mobc"], "rows": [{"scenario": "undersubscribed", "desc": "pool size 32, hold exponential, mean 1ms, 50 % of capacity", "cells": [{"p99": 2.331, "p999": 8.727, "tmo": 0.0, "fifo": 0.0, "req": 479227.0, "ach": 15974.233333333334}, {"p99": 2.286, "p999": 8.903, "tmo": 0.0, "fifo": 0.0, "req": 479227.0, "ach": 15974.233333333334}, {"p99": 2.126, "p999": 8.299, "tmo": 0.0, "fifo": 0.0, "req": 479227.0, "ach": 15974.233333333334}, {"p99": 2.0355, "p999": 8.271, "tmo": 0.0, "fifo": 0.0, "req": 479227.0, "ach": 15974.233333333334}, {"p99": 2.0605, "p999": 8.347, "tmo": 0.0, "fifo": 0.0, "req": 479227.0, "ach": 15974.233333333334}, {"p99": 2.296, "p999": 8.659, "tmo": 0.0, "fifo": 3.0, "req": 479227.0, "ach": 15974.233333333334}, {"p99": 12.627, "p999": 18.559, "tmo": 0.0, "fifo": 0.0, "req": 479227.0, "ach": 15974.233333333334}]}, {"scenario": "saturation", "desc": "pool size 16, hold 500\u00b5s, 1 % 5ms, 90 % of capacity", "cells": [{"p99": 2502.655, "p999": 3445.759, "tmo": 0.0, "fifo": 53.5, "req": 790934.0, "ach": 26364.466666666667}, {"p99": 2464.767, "p999": 3412.991, "tmo": 0.0, "fifo": 76.5, "req": 790934.0, "ach": 26364.466666666667}, {"p99": 2453.503, "p999": 3389.439, "tmo": 0.0, "fifo": 77.5, "req": 790934.0, "ach": 26364.466666666667}, {"p99": 2265.087, "p999": 3109.887, "tmo": 0.0, "fifo": 49.5, "req": 790934.0, "ach": 26364.466666666667}, {"p99": 2547.711, "p999": 3468.287, "tmo": 0.0, "fifo": 71.0, "req": 790934.0, "ach": 26364.466666666667}, {"p99": 2628.607, "p999": 4532.223, "tmo": 0.0, "fifo": 264474.5, "req": 790934.0, "ach": 26364.466666666667}, {"p99": 3183.615, "p999": 4132.863, "tmo": 0.0, "fifo": 176.0, "req": 790934.0, "ach": 26364.466666666667}]}, {"scenario": "burst", "desc": "pool size 32, hold 1ms, bursts of 256 every 100ms", "cells": [{"p99": 7493.631, "p999": 7550.975, "tmo": 0.0, "fifo": 107.0, "req": 76800.0, "ach": 2560.0}, {"p99": 7557.119, "p999": 7653.375, "tmo": 0.0, "fifo": 32.0, "req": 76800.0, "ach": 2560.0}, {"p99": 7497.727, "p999": 7565.311, "tmo": 0.0, "fifo": 826.5, "req": 76800.0, "ach": 2560.0}, {"p99": 7485.439, "p999": 7555.071, "tmo": 0.0, "fifo": 1067.0, "req": 76800.0, "ach": 2560.0}, {"p99": 7520.255, "p999": 7583.743, "tmo": 0.0, "fifo": 545.5, "req": 76800.0, "ach": 2560.0}, {"p99": 7495.679, "p999": 7553.023, "tmo": 0.0, "fifo": 6.5, "req": 76800.0, "ach": 2560.0}, {"p99": 7596.031, "p999": 7655.423, "tmo": 0.0, "fifo": 73.0, "req": 76800.0, "ach": 2560.0}]}, {"scenario": "slow-create", "desc": "pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 20ms", "cells": [{"p99": 221.887, "p999": 11427.839, "tmo": 0.0, "fifo": 20.5, "req": 671032.0, "ach": 22367.733333333334}, {"p99": 221.311, "p999": 11137.023, "tmo": 0.0, "fifo": 14.5, "req": 671032.0, "ach": 22367.733333333334}, {"p99": 220.671, "p999": 11685.887, "tmo": 0.0, "fifo": 21.5, "req": 671032.0, "ach": 22367.733333333334}, {"p99": 223.871, "p999": 11415.551, "tmo": 0.0, "fifo": 25.0, "req": 671032.0, "ach": 22367.733333333334}, {"p99": 224.063, "p999": 11530.239, "tmo": 0.0, "fifo": 23.0, "req": 671032.0, "ach": 22367.733333333334}, {"p99": 225.471, "p999": 11747.327, "tmo": 0.0, "fifo": 4671.0, "req": 671032.0, "ach": 22367.733333333334}, {"p99": 237.823, "p999": 11444.223, "tmo": 0.0, "fifo": 31.5, "req": 671032.0, "ach": 22367.733333333334}]}, {"scenario": "failing-recycle", "desc": "pool size 32, hold exponential, mean 1ms, 70 % of capacity, create 5ms, every 100th recycle fails", "cells": [{"p99": 1210.367, "p999": 6279.167, "tmo": 0.0, "fifo": 6705.5, "req": 670312.0, "ach": 22343.733333333334}, {"p99": 1200.639, "p999": 6283.263, "tmo": 0.0, "fifo": 6704.5, "req": 670312.0, "ach": 22343.733333333334}, {"p99": 1262.591, "p999": 6221.823, "tmo": 0.0, "fifo": 6704.5, "req": 670312.0, "ach": 22343.733333333334}, {"p99": 1233.407, "p999": 6285.311, "tmo": 0.0, "fifo": 6704.5, "req": 670312.0, "ach": 22343.733333333334}, {"p99": 1258.495, "p999": 6258.687, "tmo": 0.0, "fifo": 6703.5, "req": 670312.0, "ach": 22343.733333333334}, {"p99": 484.351, "p999": 929.023, "tmo": 0.0, "fifo": 13517.5, "req": 670312.0, "ach": 22343.733333333334}, {"p99": 1069.055, "p999": 6397.951, "tmo": 0.0, "fifo": 6710.5, "req": 670312.0, "ach": 22343.733333333334}]}, {"scenario": "saturation-micro", "desc": "pool size 8, hold 200\u00b5s, 90 % of capacity", "cells": [{"p99": 1000865.791, "p999": 1001390.079, "tmo": 22941.0, "fifo": 566.5, "req": 1078054.0, "ach": 35170.433333333334}, {"p99": 1000865.791, "p999": 1001390.079, "tmo": 17276.5, "fifo": 520.5, "req": 1078054.0, "ach": 35359.25}, {"p99": 1000865.791, "p999": 1001390.079, "tmo": 19724.5, "fifo": 611.0, "req": 1078054.0, "ach": 35277.65}, {"p99": 1000865.791, "p999": 1001390.079, "tmo": 19391.5, "fifo": 591.5, "req": 1078054.0, "ach": 35288.75}, {"p99": 1000865.791, "p999": 1001390.079, "tmo": 20812.5, "fifo": 527.5, "req": 1078054.0, "ach": 35241.38333333333}, {"p99": 1001127.935, "p999": 1001914.367, "tmo": 34807.0, "fifo": 977228.5, "req": 1078054.0, "ach": 34774.899999999994}, {"p99": 1000865.791, "p999": 1001390.079, "tmo": 57107.0, "fifo": 1258.0, "req": 1078054.0, "ach": 34031.566666666666}]}, {"scenario": "overload", "desc": "pool size 32, hold exponential, mean 1ms, 50 % of capacity, 150 % in the middle third", "cells": [{"p99": 1001390.079, "p999": 1001914.367, "tmo": 138306.5, "fifo": 689.5, "req": 798034.0, "ach": 21990.916666666664}, {"p99": 1001390.079, "p999": 1002176.511, "tmo": 138665.0, "fifo": 693.0, "req": 798034.0, "ach": 21978.966666666667}, {"p99": 1001390.079, "p999": 1001914.367, "tmo": 138431.5, "fifo": 728.5, "req": 798034.0, "ach": 21986.75}, {"p99": 1001390.079, "p999": 1001914.367, "tmo": 138335.5, "fifo": 723.0, "req": 798034.0, "ach": 21989.95}, {"p99": 1001390.079, "p999": 1001914.367, "tmo": 137807.0, "fifo": 740.0, "req": 798034.0, "ach": 22007.566666666666}, {"p99": 1001652.223, "p999": 1002176.511, "tmo": 140150.0, "fifo": 467195.0, "req": 798034.0, "ach": 21929.466666666667}, {"p99": 1001390.079, "p999": 1001914.367, "tmo": 140484.5, "fifo": 841.5, "req": 798034.0, "ach": 21918.316666666666}]}]};
+  function fmt(us) {
+    if (us < 10) return us.toFixed(1) + " µs";
+    if (us < 1000) return Math.round(us) + " µs";
+    if (us < 10000) return (us / 1000).toFixed(1) + " ms";
+    return Math.round(us / 1000) + " ms";
+  }
+  var overloaded = { "saturation-micro": 1, "overload": 1 };
+  var h = "<thead><tr><th>Scenario</th>" + D.impls.map(function (n) { return '<th class="num">' + n + "</th>"; }).join("") + "</tr></thead><tbody>";
+  D.rows.forEach(function (r) {
+    h += '<tr><td><strong>' + r.scenario + '</strong><br><span style="color:var(--muted);font-size:0.8rem">' + r.desc + "</span></td>";
+    r.cells.forEach(function (c, i) {
+      var main, sub;
+      if (overloaded[r.scenario]) {
+        main = (100 * c.tmo / c.req).toFixed(1) + " % timed out";
+        sub = Math.round(c.ach / 100) / 10 + "k req/s served";
+      } else {
+        main = fmt(c.p99) + " · " + fmt(c.p999);
+        sub = c.fifo >= 1 ? Math.round(c.fifo).toLocaleString("en") + " FIFO viol." : "";
+      }
+      h += '<td class="num" title="' + D.impls[i] + ", " + r.scenario + '">' + main + (sub ? '<br><span style="color:var(--muted);font-size:0.78rem">' + sub + "</span>" : "") + "</td>";
+    });
+    h += "</tr>";
+  });
+  document.getElementById("realistic-table").innerHTML = h + "</tbody>";
+})();
+</script>

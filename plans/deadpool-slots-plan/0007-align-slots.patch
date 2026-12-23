@@ -1,0 +1,18 @@
+diff --git a/crates/deadpool/src/managed/slots.rs b/crates/deadpool/src/managed/slots.rs
+index 1e4cd67..24ecf46 100644
+--- a/crates/deadpool/src/managed/slots.rs
++++ b/crates/deadpool/src/managed/slots.rs
+@@ -66,7 +66,13 @@ pub(crate) enum TryAcquireError {
+     NoPermits,
+ }
+ 
++/// Aligned to a cache line, so `Slots` occupies cache lines of its own.
++/// Under contention the lock word and `State` move between CPU cores with
++/// every hand-over of the lock. Unrelated data on the same lines, e.g. the
++/// counters of the pool which are updated without holding the lock, would
++/// make them move even more often.
+ #[derive(Debug)]
++#[repr(align(64))]
+ pub(crate) struct Slots<T> {
+     state: Mutex<State<T>>,
+ }

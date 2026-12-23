@@ -1,0 +1,270 @@
+diff --git a/crates/deadpool/src/managed/dropguard.rs b/crates/deadpool/src/managed/dropguard.rs
+deleted file mode 100644
+index 6bda82d..0000000
+--- a/crates/deadpool/src/managed/dropguard.rs
++++ /dev/null
+@@ -1,47 +0,0 @@
+-/// This structure calls a function/closure when it is dropped.
+-/// The [`DropGuard::disarm`] method stops this from happening.
+-pub(crate) struct DropGuard<F: Fn()>(pub(crate) F);
+-
+-impl<F: Fn()> DropGuard<F> {
+-    pub(crate) fn disarm(self) {
+-        std::mem::forget(self)
+-    }
+-}
+-
+-impl<F> Drop for DropGuard<F>
+-where
+-    F: Fn(),
+-{
+-    fn drop(&mut self) {
+-        (self.0)()
+-    }
+-}
+-
+-#[test]
+-fn test_dropguard_drop() {
+-    use std::sync::atomic::{AtomicUsize, Ordering};
+-    let count = AtomicUsize::new(0);
+-    assert_eq!(count.load(Ordering::Relaxed), 0);
+-    {
+-        let _ = count.fetch_add(1, Ordering::Relaxed);
+-        let _ = DropGuard(|| {
+-            let _ = count.fetch_sub(1, Ordering::Relaxed);
+-        });
+-    }
+-    assert_eq!(count.load(Ordering::Relaxed), 0);
+-}
+-
+-#[test]
+-fn test_dropguard_disarm() {
+-    use std::sync::atomic::{AtomicUsize, Ordering};
+-    let count = AtomicUsize::new(0);
+-    assert_eq!(count.load(Ordering::Relaxed), 0);
+-    {
+-        let _ = count.fetch_add(1, Ordering::Relaxed);
+-        let guard = DropGuard(|| {
+-            let _ = count.fetch_sub(1, Ordering::Relaxed);
+-        });
+-        guard.disarm();
+-    }
+-    assert_eq!(count.load(Ordering::Relaxed), 1);
+-}
+diff --git a/crates/deadpool/src/managed/mod.rs b/crates/deadpool/src/managed/mod.rs
+index 2588866..f988666 100644
+--- a/crates/deadpool/src/managed/mod.rs
++++ b/crates/deadpool/src/managed/mod.rs
+@@ -50,7 +50,6 @@
+ 
+ mod builder;
+ mod config;
+-mod dropguard;
+ mod errors;
+ mod hooks;
+ mod manager;
+diff --git a/crates/deadpool/src/managed/pool.rs b/crates/deadpool/src/managed/pool.rs
+index 174a74b..26273fe 100644
+--- a/crates/deadpool/src/managed/pool.rs
++++ b/crates/deadpool/src/managed/pool.rs
+@@ -17,7 +17,6 @@ use crate::{
+     Status,
+     managed::{
+         Manager, Metrics, Object, PoolBuilder, PoolConfig, PoolError, TimeoutType, Timeouts,
+-        dropguard::DropGuard,
+         hooks::Hooks,
+         object::ObjectInner,
+         slots::{Permit, Slots, TryAcquireError},
+@@ -71,7 +70,6 @@ impl<M: Manager, W: From<Object<M>>> Pool<M, W> {
+                 manager: builder.manager,
+                 next_id: AtomicUsize::new(0),
+                 slots: Slots::new(builder.config.max_size),
+-                users: AtomicUsize::new(0),
+                 config: builder.config,
+                 hooks: builder.hooks,
+                 runtime: builder.runtime,
+@@ -97,11 +95,6 @@ impl<M: Manager, W: From<Object<M>>> Pool<M, W> {
+     ///
+     /// See [`PoolError`] for details.
+     pub async fn timeout_get(&self, timeouts: &Timeouts) -> Result<W, PoolError<M::Error>> {
+-        let _ = self.inner.users.fetch_add(1, Ordering::Relaxed);
+-        let users_guard = DropGuard(|| {
+-            let _ = self.inner.users.fetch_sub(1, Ordering::Relaxed);
+-        });
+-
+         let non_blocking = match timeouts.wait {
+             Some(t) => t.as_nanos() == 0,
+             None => false,
+@@ -152,7 +145,6 @@ impl<M: Manager, W: From<Object<M>>> Pool<M, W> {
+             idle_obj = permit.pop(self.inner.config.queue_mode);
+         };
+ 
+-        users_guard.disarm();
+         permit.lease();
+ 
+         Ok(Object {
+@@ -325,7 +317,7 @@ impl<M: Manager, W: From<Object<M>>> Pool<M, W> {
+     #[must_use]
+     pub fn status(&self) -> Status {
+         let slots = self.inner.slots.status();
+-        let users = self.inner.users.load(Ordering::Relaxed);
++        let users = slots.users;
+         let (available, waiting) = if users < slots.size {
+             (slots.size - users, 0)
+         } else {
+@@ -388,9 +380,6 @@ pub(crate) struct PoolInner<M: Manager> {
+     manager: M,
+     next_id: AtomicUsize,
+     slots: Slots<Box<ObjectInner<M>>>,
+-    /// Number of [`Pool`] users. A user is both a future which is waiting for an [`Object`] or one
+-    /// with an [`Object`] which hasn't been returned, yet.
+-    users: AtomicUsize,
+     config: PoolConfig,
+     runtime: Option<Runtime>,
+     hooks: Hooks<M>,
+@@ -406,7 +395,6 @@ where
+         f.debug_struct("PoolInner")
+             .field("manager", &self.manager)
+             .field("slots", &self.slots)
+-            .field("used", &self.users)
+             .field("config", &self.config)
+             .field("runtime", &self.runtime)
+             .field("hooks", &self.hooks)
+@@ -416,13 +404,11 @@ where
+ 
+ impl<M: Manager> PoolInner<M> {
+     pub(crate) fn return_object(&self, inner: Box<ObjectInner<M>>) {
+-        let _ = self.users.fetch_sub(1, Ordering::Relaxed);
+         if let Some(mut inner) = self.slots.release(inner) {
+             self.manager.detach(&mut inner.obj);
+         }
+     }
+     pub(crate) fn detach_object(&self, obj: &mut M::Type) {
+-        let _ = self.users.fetch_sub(1, Ordering::Relaxed);
+         self.slots.remove();
+         self.manager.detach(obj);
+     }
+diff --git a/crates/deadpool/src/managed/slots.rs b/crates/deadpool/src/managed/slots.rs
+index 24ecf46..8e56b06 100644
+--- a/crates/deadpool/src/managed/slots.rs
++++ b/crates/deadpool/src/managed/slots.rs
+@@ -106,6 +106,10 @@ struct State<T> {
+ pub(crate) struct SlotsStatus {
+     pub(crate) size: usize,
+     pub(crate) max_size: usize,
++    /// Tasks which hold a slot or wait for one, i.e. what used to be the
++    /// `users` counter of the pool. Includes slots held for ahead-of-time
++    /// work.
++    pub(crate) users: usize,
+ }
+ 
+ /// Object and slot counter. `u32` keeps the hot part of `State` small. A
+@@ -429,6 +433,7 @@ impl<T> Slots<T> {
+         SlotsStatus {
+             size: state.size as usize,
+             max_size: state.max_size as usize,
++            users: state.held as usize + state.waiters.len as usize,
+         }
+     }
+ }
+@@ -652,6 +657,8 @@ struct Waiters<T> {
+     tail: Key,
+     /// First unused node
+     free: Key,
++    /// Number of queued waiters
++    len: Count,
+ }
+ 
+ #[derive(Debug)]
+@@ -682,6 +689,7 @@ impl<T> Waiters<T> {
+             head: NIL,
+             tail: NIL,
+             free: NIL,
++            len: 0,
+         }
+     }
+ 
+@@ -721,6 +729,7 @@ impl<T> Waiters<T> {
+             self.nodes[self.tail as usize].next = key;
+         }
+         self.tail = key;
++        self.len += 1;
+         key
+     }
+ 
+@@ -736,6 +745,7 @@ impl<T> Waiters<T> {
+         } else {
+             self.nodes[next as usize].prev = prev;
+         }
++        self.len -= 1;
+     }
+ 
+     /// Takes the first waiter out of the queue. It must be resolved via
+@@ -811,7 +821,8 @@ mod tests {
+             slots.status(),
+             SlotsStatus {
+                 size: 0,
+-                max_size: 3
++                max_size: 3,
++                users: 0
+             }
+         );
+     }
+@@ -915,7 +926,8 @@ mod tests {
+             slots.status(),
+             SlotsStatus {
+                 size: 1,
+-                max_size: 1
++                max_size: 1,
++                users: 0
+             }
+         );
+         assert_eq!(available(&slots), 1);
+@@ -938,7 +950,8 @@ mod tests {
+             slots.status(),
+             SlotsStatus {
+                 size: 1,
+-                max_size: 1
++                max_size: 1,
++                users: 0
+             }
+         );
+     }
+@@ -973,7 +986,8 @@ mod tests {
+             slots.status(),
+             SlotsStatus {
+                 size: 1,
+-                max_size: 1
++                max_size: 1,
++                users: 1
+             }
+         );
+         assert_eq!(slots.release(2), None);
+@@ -996,7 +1010,8 @@ mod tests {
+             slots.status(),
+             SlotsStatus {
+                 size: 1,
+-                max_size: 1
++                max_size: 1,
++                users: 0
+             }
+         );
+     }
+@@ -1029,7 +1044,8 @@ mod tests {
+             slots.status(),
+             SlotsStatus {
+                 size: 0,
+-                max_size: 0
++                max_size: 0,
++                users: 0
+             }
+         );
+         assert!(slots.resize(5).is_empty());
+@@ -1641,6 +1657,7 @@ mod tests {
+             .count();
+         assert_eq!(queued + granted.len(), waiting.len(), "waiters ({ctx})");
+         assert_eq!(queued == 0, state.waiters.is_empty(), "queue ({ctx})");
++        assert_eq!(state.waiters.len as usize, queued, "queue length ({ctx})");
+         assert_eq!(
+             (state.held as usize),
+             granted.len() + held.len() + leased.len(),

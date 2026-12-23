@@ -1,0 +1,294 @@
+diff --git a/crates/deadpool/Cargo.toml b/crates/deadpool/Cargo.toml
+index e761f35..1a641ce 100644
+--- a/crates/deadpool/Cargo.toml
++++ b/crates/deadpool/Cargo.toml
+@@ -46,6 +46,16 @@ tokio = { version = "1.37", features = [
+     "time",
+ ] }
+ 
++# Concurrency tests of the managed pool's `Slots`, see `src/managed/slots.rs`:
++# RUSTFLAGS="--cfg deadpool_loom" cargo test --release --lib loom
++# A custom cfg because tokio's own `cfg(loom)` code paths don't build
++# outside of tokio.
++[target.'cfg(deadpool_loom)'.dev-dependencies]
++loom = { version = "0.7", features = ["futures"] }
++
++[lints.rust]
++unexpected_cfgs = { level = "warn", check-cfg = ["cfg(deadpool_loom)"] }
++
+ [[bench]]
+ name = "managed"
+ harness = false
+diff --git a/crates/deadpool/src/managed/slots.rs b/crates/deadpool/src/managed/slots.rs
+index 6884852..498955a 100644
+--- a/crates/deadpool/src/managed/slots.rs
++++ b/crates/deadpool/src/managed/slots.rs
+@@ -48,13 +48,23 @@ use std::{
+     future::Future,
+     ops::{Deref, DerefMut},
+     pin::Pin,
+-    sync::{
+-        Arc, Mutex, MutexGuard, PoisonError,
+-        atomic::{AtomicBool, Ordering},
+-    },
++    sync::PoisonError,
+     task::{Context, Poll, Waker},
+ };
+ 
++// The concurrency tests (`loom_tests` below) run against loom's
++// instrumented versions of these.
++#[cfg(all(test, deadpool_loom))]
++use loom::sync::{
++    Arc, Mutex, MutexGuard,
++    atomic::{AtomicBool, Ordering},
++};
++#[cfg(not(all(test, deadpool_loom)))]
++use std::sync::{
++    Arc, Mutex, MutexGuard,
++    atomic::{AtomicBool, Ordering},
++};
++
+ use super::QueueMode;
+ 
+ /// Error returned by [`Slots::acquire`] if the [`Slots`] were closed.
+@@ -1832,3 +1842,240 @@ mod tests {
+         );
+     }
+ }
++
++/// Concurrency tests: loom runs each model under every interleaving of its
++/// threads (with a bounded number of preemptions) and fails on panics and
++/// deadlocks. A lost wake-up shows up as a deadlock of `block_on`, a lost or
++/// duplicated slot in [`assert_settled`](loom_tests::assert_settled).
++///
++/// ```text
++/// RUSTFLAGS="--cfg deadpool_loom" cargo test --release --lib loom
++/// ```
++///
++/// `LOOM_MAX_PREEMPTIONS` raises the bound (default here: 3).
++#[cfg(all(test, deadpool_loom))]
++mod loom_tests {
++    use super::*;
++    use loom::{future::block_on, thread};
++
++    const FIFO: QueueMode = QueueMode::Fifo;
++
++    fn model(f: impl Fn() + Sync + Send + 'static) {
++        let mut builder = loom::model::Builder::new();
++        if builder.preemption_bound.is_none() {
++            builder.preemption_bound = Some(3);
++        }
++        builder.check(f);
++    }
++
++    /// A pool of `max_size` 1 whose only object is leased.
++    fn full_pool() -> (Arc<Slots<u32>>, u32) {
++        let slots = Arc::new(Slots::new(1));
++        let (mut permit, idle) = slots.try_acquire(FIFO).unwrap();
++        assert_eq!(idle, None);
++        assert_eq!(permit.occupy(), None);
++        permit.lease();
++        (slots, 1)
++    }
++
++    /// Checks the books once every thread is done: no slot is held, nobody
++    /// waits, every object is idle and the hint agrees.
++    fn assert_settled(slots: &Slots<u32>, size: Option<usize>) {
++        let state = slots.lock();
++        assert_eq!(state.held, 0);
++        assert_eq!(state.creating, 0);
++        assert_eq!(state.size as usize, state.idle_len());
++        if let Some(size) = size {
++            assert_eq!(state.size as usize, size);
++        }
++        assert!(state.waiters.is_empty());
++        assert_eq!(state.waiters.len, 0);
++        drop(state);
++        assert!(!slots.has_waiters());
++    }
++
++    /// Hands back the slot of an acquired permit, creating an object for
++    /// an empty slot. Returns `false` if the pool was shrunk in the meantime
++    /// and the object was disposed of.
++    fn use_and_return(slots: &Slots<u32>, mut permit: Permit<'_, u32>, obj: Option<u32>) -> bool {
++        let obj = obj.unwrap_or_else(|| {
++            assert_eq!(permit.occupy(), None);
++            2
++        });
++        permit.lease();
++        slots.release(obj).is_none()
++    }
++
++    /// The released object reaches the waiters one after the other.
++    #[test]
++    fn loom_hand_off() {
++        model(|| {
++            let (slots, obj) = full_pool();
++            let waiters: Vec<_> = (0..2)
++                .map(|_| {
++                    let slots = slots.clone();
++                    thread::spawn(move || {
++                        let (permit, obj) = block_on(slots.acquire(FIFO)).unwrap();
++                        assert_eq!(obj, Some(1), "the object is handed over");
++                        assert!(use_and_return(&slots, permit, obj));
++                    })
++                })
++                .collect();
++            assert_eq!(slots.release(obj), None);
++            for waiter in waiters {
++                waiter.join().unwrap();
++            }
++            assert_settled(&slots, Some(1));
++        });
++    }
++
++    /// A waiter gives up while the object is released. The object must not
++    /// get lost, whether it was granted to the waiter or not.
++    #[test]
++    fn loom_cancel_during_release() {
++        model(|| {
++            let (slots, obj) = full_pool();
++            let quitter = {
++                let slots = slots.clone();
++                thread::spawn(move || poll_once_and_drop(&slots))
++            };
++            assert_eq!(slots.release(obj), None);
++            quitter.join().unwrap();
++            assert_settled(&slots, Some(1));
++        });
++    }
++
++    /// Like `loom_cancel_during_release` with a second waiter: a slot
++    /// granted to the one who gives up is passed on.
++    #[test]
++    fn loom_cancel_passes_grant_on() {
++        model(|| {
++            let (slots, obj) = full_pool();
++            let quitter = {
++                let slots = slots.clone();
++                thread::spawn(move || poll_once_and_drop(&slots))
++            };
++            let waiter = {
++                let slots = slots.clone();
++                thread::spawn(move || {
++                    let (permit, obj) = block_on(slots.acquire(FIFO)).unwrap();
++                    assert!(use_and_return(&slots, permit, obj));
++                })
++            };
++            assert_eq!(slots.release(obj), None);
++            quitter.join().unwrap();
++            waiter.join().unwrap();
++            assert_settled(&slots, Some(1));
++        });
++    }
++
++    /// Polls an `Acquire` once and drops it. If it got a slot right away,
++    /// the slot is handed back properly.
++    fn poll_once_and_drop(slots: &Slots<u32>) {
++        let mut acquire = std::pin::pin!(slots.acquire(FIFO));
++        let mut cx = Context::from_waker(Waker::noop());
++        if let Poll::Ready(result) = acquire.as_mut().poll(&mut cx) {
++            let (permit, obj) = result.unwrap();
++            assert!(use_and_return(slots, permit, obj));
++        }
++    }
++
++    /// A queued task keeps its place: a newcomer never gets the object,
++    /// also while the waiter replaces its waker.
++    #[test]
++    fn loom_no_overtaking() {
++        model(|| {
++            let (slots, obj) = full_pool();
++            let mut acquire = std::pin::pin!(slots.acquire(FIFO));
++            let mut cx = Context::from_waker(Waker::noop());
++            assert!(acquire.as_mut().poll(&mut cx).is_pending());
++            let releaser = {
++                let slots = slots.clone();
++                thread::spawn(move || assert_eq!(slots.release(obj), None))
++            };
++            let newcomer = {
++                let slots = slots.clone();
++                thread::spawn(move || {
++                    assert!(matches!(
++                        slots.try_acquire(FIFO),
++                        Err(TryAcquireError::NoPermits)
++                    ));
++                })
++            };
++            // A new waker (from `block_on`) replaces the noop one.
++            let (permit, obj) = block_on(acquire).unwrap();
++            assert_eq!(obj, Some(1));
++            releaser.join().unwrap();
++            newcomer.join().unwrap();
++            assert!(use_and_return(&slots, permit, obj));
++            assert_settled(&slots, Some(1));
++        });
++    }
++
++    /// Shrinking while the object is returned: it's disposed of exactly
++    /// once, by `release` or by `resize`.
++    #[test]
++    fn loom_shrink_during_release() {
++        model(|| {
++            let (slots, obj) = full_pool();
++            let shrinker = {
++                let slots = slots.clone();
++                thread::spawn(move || slots.resize(0).len())
++            };
++            let returned = usize::from(slots.release(obj).is_some());
++            let removed = shrinker.join().unwrap();
++            assert_eq!(returned + removed, 1);
++            assert_settled(&slots, Some(0));
++        });
++    }
++
++    /// Growing while a task waits and the object is returned: the waiter
++    /// gets either the object or a new, empty slot.
++    #[test]
++    fn loom_grow_while_waiting() {
++        model(|| {
++            let (slots, obj) = full_pool();
++            let waiter = {
++                let slots = slots.clone();
++                thread::spawn(move || {
++                    let (permit, obj) = block_on(slots.acquire(FIFO)).unwrap();
++                    assert!(use_and_return(&slots, permit, obj));
++                })
++            };
++            let grower = {
++                let slots = slots.clone();
++                thread::spawn(move || assert!(slots.resize(2).is_empty()))
++            };
++            assert_eq!(slots.release(obj), None);
++            waiter.join().unwrap();
++            grower.join().unwrap();
++            assert_settled(&slots, None);
++        });
++    }
++
++    /// Closing while a task waits and the object is returned: the waiter
++    /// gets the object or fails, it never hangs, and the object is disposed
++    /// of exactly once (by `close`, `release` or the waiter's `release`).
++    #[test]
++    fn loom_close_while_waiting() {
++        model(|| {
++            let (slots, obj) = full_pool();
++            let waiter = {
++                let slots = slots.clone();
++                thread::spawn(move || match block_on(slots.acquire(FIFO)) {
++                    Ok((permit, obj)) => usize::from(!use_and_return(&slots, permit, obj)),
++                    Err(Closed) => 0,
++                })
++            };
++            let closer = {
++                let slots = slots.clone();
++                thread::spawn(move || slots.close().len())
++            };
++            let returned = usize::from(slots.release(obj).is_some());
++            let removed = closer.join().unwrap();
++            let disposed = waiter.join().unwrap();
++            assert_eq!(returned + removed + disposed, 1);
++            assert_settled(&slots, Some(0));
++        });
++    }
++}

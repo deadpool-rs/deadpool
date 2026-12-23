@@ -1,0 +1,19 @@
+{"variant": "deadpool-next", "round": 0, "quiet_start": true, "wall": 137.6, "own_cores": 14.7, "foreign_cores": -0.69}
+{"variant": "deadpool-nextboxed", "round": 0, "quiet_start": true, "wall": 131.9, "own_cores": 14.3, "foreign_cores": -0.69}
+{"variant": "deadpool-aotsighint", "round": 0, "quiet_start": true, "wall": 126.0, "own_cores": 17.6, "foreign_cores": -0.66}
+{"variant": "deadpool-aotqueued", "round": 0, "quiet_start": true, "wall": 121.6, "own_cores": 18.0, "foreign_cores": -0.67}
+{"variant": "deadpool-aotdeliver", "round": 0, "quiet_start": true, "wall": 107.7, "own_cores": 17.9, "foreign_cores": -0.61}
+{"variant": "deadpool-aotspin", "round": 0, "quiet_start": true, "wall": 88.8, "own_cores": 17.7, "foreign_cores": -0.54}
+{"variant": "deadpool-nextboxed", "round": 1, "quiet_start": true, "wall": 131.2, "own_cores": 14.2, "foreign_cores": -0.67}
+{"variant": "deadpool-aotsighint", "round": 1, "quiet_start": true, "wall": 115.4, "own_cores": 18.8, "foreign_cores": -0.69}
+{"variant": "deadpool-aotqueued", "round": 1, "quiet_start": true, "wall": 123.2, "own_cores": 18.0, "foreign_cores": -0.67}
+{"variant": "deadpool-aotdeliver", "round": 1, "quiet_start": true, "wall": 106.7, "own_cores": 18.1, "foreign_cores": -0.61}
+{"variant": "deadpool-aotspin", "round": 1, "quiet_start": true, "wall": 92.2, "own_cores": 17.6, "foreign_cores": -0.53}
+{"variant": "deadpool-next", "round": 1, "quiet_start": true, "wall": 132.3, "own_cores": 15.3, "foreign_cores": -0.52}
+{"variant": "deadpool-aotsighint", "round": 2, "quiet_start": true, "wall": 118.3, "own_cores": 18.6, "foreign_cores": -0.69}
+{"variant": "deadpool-aotqueued", "round": 2, "quiet_start": true, "wall": 128.1, "own_cores": 17.4, "foreign_cores": -0.65}
+{"variant": "deadpool-aotdeliver", "round": 2, "quiet_start": true, "wall": 107.1, "own_cores": 17.8, "foreign_cores": -0.6}
+{"variant": "deadpool-aotspin", "round": 2, "quiet_start": true, "wall": 90.4, "own_cores": 17.9, "foreign_cores": -0.56}
+{"variant": "deadpool-next", "round": 2, "quiet_start": true, "wall": 144.1, "own_cores": 13.9, "foreign_cores": -0.71}
+{"variant": "deadpool-nextboxed", "round": 2, "quiet_start": true, "wall": 137.2, "own_cores": 14.4, "foreign_cores": -0.68}
+done

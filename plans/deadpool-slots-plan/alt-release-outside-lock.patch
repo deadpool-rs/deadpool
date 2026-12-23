@@ -1,0 +1,24 @@
+diff --git a/crates/deadpool/src/managed/slots.rs b/crates/deadpool/src/managed/slots.rs
+index 37d2fda..be50f8c 100644
+--- a/crates/deadpool/src/managed/slots.rs
++++ b/crates/deadpool/src/managed/slots.rs
+@@ -120,7 +120,18 @@ impl<T> Slots<T> {
+             state.idle.push_back(obj);
+             None
+         };
+-        self.return_permit(&mut state);
++        // Add the permit after releasing the lock. Waking a waiter while
++        // holding it makes the waiter run into the lock right away.
++        let add_permit = if state.owed > 0 {
++            state.owed -= 1;
++            false
++        } else {
++            true
++        };
++        drop(state);
++        if add_permit {
++            self.semaphore.add_permits(1);
++        }
+         rejected
+     }
+ 

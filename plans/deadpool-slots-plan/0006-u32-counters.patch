@@ -1,0 +1,226 @@
+diff --git a/crates/deadpool/src/managed/slots.rs b/crates/deadpool/src/managed/slots.rs
+index 3a12f91..1e4cd67 100644
+--- a/crates/deadpool/src/managed/slots.rs
++++ b/crates/deadpool/src/managed/slots.rs
+@@ -83,13 +83,13 @@ struct State<T> {
+     stale: VecDeque<T>,
+     /// Number of objects which belong to the pool: idle objects plus the
+     /// ones held by acquired and leased slots.
+-    size: usize,
+-    max_size: usize,
++    size: Count,
++    max_size: Count,
+     /// Number of acquired and leased slots. This exceeds `max_size` after
+     /// the pool was shrunk while slots were in use.
+-    held: usize,
++    held: Count,
+     /// Number of acquired slots which hold no object
+-    creating: usize,
++    creating: Count,
+     closed: bool,
+     /// Tasks waiting for a slot in the order of their arrival
+     waiters: Waiters<T>,
+@@ -102,6 +102,14 @@ pub(crate) struct SlotsStatus {
+     pub(crate) max_size: usize,
+ }
+ 
++/// Object and slot counter. `u32` keeps the hot part of `State` small. A
++/// larger `max_size` is clamped: no pool can hold 4 billion objects.
++type Count = u32;
++
++fn count(n: usize) -> Count {
++    Count::try_from(n).unwrap_or(Count::MAX)
++}
++
+ impl<T> State<T> {
+     /// Takes an idle object for a slot without one. Ready objects are
+     /// preferred. Returns the object and whether it's ready.
+@@ -169,7 +177,7 @@ impl<T> Slots<T> {
+                 ready: None,
+                 stale: VecDeque::with_capacity(max_size),
+                 size: 0,
+-                max_size,
++                max_size: count(max_size),
+                 held: 0,
+                 creating: 0,
+                 closed: false,
+@@ -321,8 +329,8 @@ impl<T> Slots<T> {
+             return removed;
+         }
+         let old_max_size = state.max_size;
+-        state.max_size = max_size;
+-        if max_size < old_max_size {
++        state.max_size = count(max_size);
++        if state.max_size < old_max_size {
+             while state.size > state.max_size {
+                 let Some(obj) = state.evict() else {
+                     break;
+@@ -334,8 +342,9 @@ impl<T> Slots<T> {
+             if let Some(ready) = &mut state.ready {
+                 ready.shrink_to(max_size);
+             }
+-        } else if max_size > old_max_size {
+-            state.stale.reserve_exact(max_size - old_max_size);
++        } else if state.max_size > old_max_size {
++            let additional = (state.max_size - old_max_size) as usize;
++            state.stale.reserve_exact(additional);
+             while state.held < state.max_size {
+                 let Some(key) = state.waiters.pop_front() else {
+                     break;
+@@ -372,7 +381,7 @@ impl<T> Slots<T> {
+             }
+             retained += i;
+         }
+-        state.size -= removed.len();
++        state.size -= removed.len() as Count;
+         (retained, removed)
+     }
+ 
+@@ -392,7 +401,7 @@ impl<T> Slots<T> {
+         if let Some(ready) = state.ready.take() {
+             removed.extend(*ready);
+         }
+-        state.size -= removed.len();
++        state.size -= removed.len() as Count;
+         state.stale.shrink_to(0);
+         let mut wakers = Vec::new();
+         while let Some(key) = state.waiters.pop_front() {
+@@ -412,8 +421,8 @@ impl<T> Slots<T> {
+     pub(crate) fn status(&self) -> SlotsStatus {
+         let state = self.lock();
+         SlotsStatus {
+-            size: state.size,
+-            max_size: state.max_size,
++            size: state.size as usize,
++            max_size: state.max_size as usize,
+         }
+     }
+ }
+@@ -763,12 +772,12 @@ mod tests {
+ 
+     fn available<T>(slots: &Slots<T>) -> usize {
+         let state = slots.lock();
+-        state.max_size.saturating_sub(state.held)
++        (state.max_size as usize).saturating_sub(state.held as usize)
+     }
+ 
+     fn owed<T>(slots: &Slots<T>) -> usize {
+         let state = slots.lock();
+-        state.held.saturating_sub(state.max_size)
++        (state.held as usize).saturating_sub(state.max_size as usize)
+     }
+ 
+     fn idle<T>(slots: &Slots<T>) -> usize {
+@@ -776,7 +785,7 @@ mod tests {
+     }
+ 
+     fn creating<T>(slots: &Slots<T>) -> usize {
+-        slots.lock().creating
++        slots.lock().creating as usize
+     }
+ 
+     /// Acquires a slot, creates an object and leases it.
+@@ -1410,15 +1419,15 @@ mod tests {
+             handle.await.unwrap();
+         }
+         let state = slots.lock();
+-        assert_eq!(state.held, 0);
++        assert_eq!((state.held as usize), 0);
+         assert!(state.waiters.is_empty());
+-        assert_eq!(state.size, created.load(Ordering::SeqCst));
+-        assert_eq!(state.creating, 0);
++        assert_eq!((state.size as usize), created.load(Ordering::SeqCst));
++        assert_eq!((state.creating as usize), 0);
+         assert!(state.ready.is_none());
+-        assert_eq!(state.stale.len(), state.size);
++        assert_eq!(state.stale.len(), (state.size as usize));
+         let mut objs: Vec<_> = state.stale.iter().copied().collect();
+         objs.sort_unstable();
+-        assert_eq!(objs, (0..state.size).collect::<Vec<_>>());
++        assert_eq!(objs, (0..(state.size as usize)).collect::<Vec<_>>());
+     }
+ 
+     fn poll_once<F: Future>(f: Pin<&mut F>) -> Option<F::Output> {
+@@ -1534,7 +1543,10 @@ mod tests {
+                         if let Some(permit) = slots.try_reserve() {
+                             let state = slots.lock();
+                             // Ahead-of-time creation never overshoots.
+-                            assert!(state.size + state.creating <= state.max_size);
++                            assert!(
++                                (state.size as usize) + (state.creating as usize)
++                                    <= (state.max_size as usize)
++                            );
+                             drop(state);
+                             held.push((permit, Held::Creating));
+                         }
+@@ -1578,7 +1590,7 @@ mod tests {
+                 let _ = slots.release(obj);
+             }
+             let state = slots.lock();
+-            assert_eq!(state.held, 0, "seed {seed}");
++            assert_eq!((state.held as usize), 0, "seed {seed}");
+             assert!(state.waiters.is_empty(), "seed {seed}");
+             assert!(
+                 state
+@@ -1588,9 +1600,12 @@ mod tests {
+                     .all(|n| matches!(n.waiter, Waiter::Free)),
+                 "seed {seed}"
+             );
+-            assert_eq!(state.idle_len(), state.size, "seed {seed}");
+-            assert_eq!(state.creating, 0, "seed {seed}");
+-            assert!(state.size <= state.max_size, "seed {seed}");
++            assert_eq!(state.idle_len(), (state.size as usize), "seed {seed}");
++            assert_eq!((state.creating as usize), 0, "seed {seed}");
++            assert!(
++                (state.size as usize) <= (state.max_size as usize),
++                "seed {seed}"
++            );
+         }
+     }
+ 
+@@ -1621,13 +1636,13 @@ mod tests {
+         assert_eq!(queued + granted.len(), waiting.len(), "waiters ({ctx})");
+         assert_eq!(queued == 0, state.waiters.is_empty(), "queue ({ctx})");
+         assert_eq!(
+-            state.held,
++            (state.held as usize),
+             granted.len() + held.len() + leased.len(),
+             "held ({ctx})"
+         );
+         // Nobody waits while a slot is available.
+         assert!(
+-            queued == 0 || state.held >= state.max_size,
++            queued == 0 || (state.held as usize) >= (state.max_size as usize),
+             "waiting with available slots ({ctx})"
+         );
+         // Objects which were handed over to a waiter but not picked up, yet
+@@ -1637,23 +1652,23 @@ mod tests {
+             .filter(|(_, h)| matches!(h, Held::Occupied(_)))
+             .count();
+         assert_eq!(
+-            state.size,
++            (state.size as usize),
+             state.idle_len() + handed_over + occupied + leased.len(),
+             "size ({ctx})"
+         );
+         // Slots without an object, including empty slots granted to a
+         // waiter which didn't pick them up, yet
+         assert_eq!(
+-            state.creating,
++            (state.creating as usize),
+             granted.len() - handed_over + held.len() - occupied,
+             "creating ({ctx})"
+         );
+-        let owed = state.held.saturating_sub(state.max_size);
++        let owed = (state.held as usize).saturating_sub(state.max_size as usize);
+         assert!(
+-            state.size <= state.max_size + owed,
++            (state.size as usize) <= (state.max_size as usize) + owed,
+             "size {} exceeds max_size {} + owed {} ({ctx})",
+-            state.size,
+-            state.max_size,
++            (state.size as usize),
++            (state.max_size as usize),
+             owed,
+         );
+     }

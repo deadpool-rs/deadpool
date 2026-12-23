@@ -1,0 +1,1185 @@
+diff --git a/crates/deadpool/src/managed/pool.rs b/crates/deadpool/src/managed/pool.rs
+index 8ce9f52..f2bbd46 100644
+--- a/crates/deadpool/src/managed/pool.rs
++++ b/crates/deadpool/src/managed/pool.rs
+@@ -12,7 +12,6 @@ use std::{
+ };
+ 
+ use deadpool_runtime::{Runtime, timeout};
+-use tokio::sync::TryAcquireError;
+ 
+ use crate::{
+     Status,
+@@ -21,7 +20,7 @@ use crate::{
+         dropguard::DropGuard,
+         hooks::Hooks,
+         object::ObjectInner,
+-        slots::{Permit, Slots},
++        slots::{Permit, Slots, TryAcquireError},
+     },
+ };
+ 
+@@ -108,11 +107,14 @@ impl<M: Manager, W: From<Object<M>>> Pool<M, W> {
+             None => false,
+         };
+ 
+-        let mut permit = if non_blocking {
+-            self.inner.slots.try_acquire().map_err(|e| match e {
+-                TryAcquireError::Closed => PoolError::Closed,
+-                TryAcquireError::NoPermits => PoolError::Timeout(TimeoutType::Wait),
+-            })?
++        let (mut permit, mut idle_obj) = if non_blocking {
++            self.inner
++                .slots
++                .try_acquire(self.inner.config.queue_mode)
++                .map_err(|e| match e {
++                    TryAcquireError::Closed => PoolError::Closed,
++                    TryAcquireError::NoPermits => PoolError::Timeout(TimeoutType::Wait),
++                })?
+         } else {
+             apply_timeout(
+                 self.inner.runtime,
+@@ -121,7 +123,7 @@ impl<M: Manager, W: From<Object<M>>> Pool<M, W> {
+                 async {
+                     self.inner
+                         .slots
+-                        .acquire()
++                        .acquire(self.inner.config.queue_mode)
+                         .await
+                         .map_err(|_| PoolError::Closed)
+                 },
+@@ -130,14 +132,14 @@ impl<M: Manager, W: From<Object<M>>> Pool<M, W> {
+         };
+ 
+         let inner_obj = loop {
+-            let inner_obj = if let Some(inner_obj) = permit.pop(self.inner.config.queue_mode) {
+-                self.try_recycle(timeouts, &mut permit, inner_obj).await?
+-            } else {
+-                self.try_create(timeouts, &mut permit).await?
++            let inner_obj = match idle_obj {
++                Some(inner_obj) => self.try_recycle(timeouts, &mut permit, inner_obj).await?,
++                None => self.try_create(timeouts, &mut permit).await?,
+             };
+             if let Some(inner_obj) = inner_obj {
+                 break inner_obj;
+             }
++            idle_obj = permit.pop(self.inner.config.queue_mode);
+         };
+ 
+         users_guard.disarm();
+diff --git a/crates/deadpool/src/managed/slots.rs b/crates/deadpool/src/managed/slots.rs
+index 37d2fda..6392ef4 100644
+--- a/crates/deadpool/src/managed/slots.rs
++++ b/crates/deadpool/src/managed/slots.rs
+@@ -1,41 +1,59 @@
+-//! Slot and permit bookkeeping of the managed [`Pool`].
++//! Slot bookkeeping and wait queue of the managed [`Pool`].
+ //!
+ //! A pool of `max_size` has `max_size` slots. Every slot is in one of
+ //! three states:
+ //!
+-//! - **available**: represented by a free permit of the semaphore. An
+-//!   available slot either holds an idle object or is empty.
+-//! - **acquired**: represented by a [`Permit`]. The holder either took an
+-//!   idle object out of the pool via [`Permit::pop`] or creates a new one
+-//!   and registers it via [`Permit::occupy`].
++//! - **available**: nobody holds it. An available slot either holds an
++//!   idle object or is empty.
++//! - **acquired**: represented by a [`Permit`]. If an idle object was
++//!   available it's handed out together with the permit. Otherwise the
++//!   holder creates a new one and registers it via [`Permit::occupy`].
+ //! - **leased**: the permit was turned into an object which is borrowed
+ //!   by the user via [`Permit::lease`]. It's handed back via
+ //!   [`Slots::release`] or [`Slots::remove`].
+ //!
+-//! When the pool is shrunk the semaphore permits of acquired and leased
+-//! slots can't be taken away immediately. They're recorded as `owed`
+-//! and forgotten once they're handed back. This keeps the following
+-//! invariant (with `held` being the number of acquired and leased slots):
++//! The idle objects, the number of acquired and leased slots (`held`) and
++//! the queue of tasks waiting for a slot all live in one [`Mutex`]. There
++//! is no semaphore which needs to be kept in sync with that state:
+ //!
+-//! ```text
+-//! available_permits + held == max_size + owed
+-//! ```
++//! - A slot can be acquired while `held < max_size` and nobody is waiting.
++//! - Shrinking the pool just lowers `max_size`. A slot which is handed
++//!   back while `held > max_size` ceases to exist.
++//! - A slot which is handed back while tasks are waiting is given to the
++//!   first one in line together with its object. The object never enters
++//!   the idle queue and the waiter doesn't need to look for it.
++//!
++//! This keeps the following invariant: tasks only wait while
++//! `held >= max_size`.
+ //!
+ //! [`Pool`]: super::Pool
+ 
+ use std::{
+     collections::VecDeque,
++    future::Future,
++    pin::Pin,
+     sync::{Mutex, MutexGuard},
++    task::{Context, Poll, Waker},
+ };
+ 
+-use tokio::sync::{AcquireError, Semaphore, TryAcquireError};
+-
+ use super::QueueMode;
+ 
++/// Error returned by [`Slots::acquire`] if the [`Slots`] were closed.
++#[derive(Debug)]
++pub(crate) struct Closed;
++
++/// Error returned by [`Slots::try_acquire`].
++#[derive(Debug)]
++pub(crate) enum TryAcquireError {
++    /// The [`Slots`] were closed.
++    Closed,
++    /// All slots are in use.
++    NoPermits,
++}
++
+ #[derive(Debug)]
+ pub(crate) struct Slots<T> {
+     state: Mutex<State<T>>,
+-    semaphore: Semaphore,
+ }
+ 
+ #[derive(Debug)]
+@@ -46,9 +64,12 @@ struct State<T> {
+     /// ones held by acquired and leased slots.
+     size: usize,
+     max_size: usize,
+-    /// Number of permits which still need to be removed from the semaphore
+-    /// due to the pool being shrunk while slots were acquired or leased.
+-    owed: usize,
++    /// Number of acquired and leased slots. This exceeds `max_size` after
++    /// the pool was shrunk while slots were in use.
++    held: usize,
++    closed: bool,
++    /// Tasks waiting for a slot in the order of their arrival
++    waiters: Waiters<T>,
+ }
+ 
+ /// Size information of [`Slots`]
+@@ -58,6 +79,37 @@ pub(crate) struct SlotsStatus {
+     pub(crate) max_size: usize,
+ }
+ 
++impl<T> State<T> {
++    fn pop(&mut self, queue_mode: QueueMode) -> Option<T> {
++        match queue_mode {
++            QueueMode::Fifo => self.idle.pop_front(),
++            QueueMode::Lifo => self.idle.pop_back(),
++        }
++    }
++
++    /// Hands back an acquired or leased slot which holds no object.
++    ///
++    /// The slot goes to the first waiter. If nobody is waiting it becomes
++    /// available. Returns the waker of the waiter which received the slot.
++    /// It must be woken after the lock was released.
++    #[must_use]
++    fn hand_back(&mut self) -> Option<Waker> {
++        if self.held > self.max_size {
++            // The pool was shrunk while this slot was in use.
++            self.held -= 1;
++            return None;
++        }
++        match self.waiters.pop_front() {
++            // The slot changes hands. `held` stays the same.
++            Some(key) => Some(self.waiters.resolve(key, Waiter::Granted(None))),
++            None => {
++                self.held -= 1;
++                None
++            }
++        }
++    }
++}
++
+ impl<T> Slots<T> {
+     pub(crate) fn new(max_size: usize) -> Self {
+         Self {
+@@ -65,9 +117,10 @@ impl<T> Slots<T> {
+                 idle: VecDeque::with_capacity(max_size),
+                 size: 0,
+                 max_size,
+-                owed: 0,
++                held: 0,
++                closed: false,
++                waiters: Waiters::new(),
+             }),
+-            semaphore: Semaphore::new(max_size),
+         }
+     }
+ 
+@@ -77,32 +130,39 @@ impl<T> Slots<T> {
+ 
+     /// Waits for a slot to become available. This is fair: slots are
+     /// handed out in the order they were requested.
+-    pub(crate) async fn acquire(&self) -> Result<Permit<'_, T>, AcquireError> {
+-        self.semaphore.acquire().await.map(|p| self.permit(p))
+-    }
+-
+-    pub(crate) fn try_acquire(&self) -> Result<Permit<'_, T>, TryAcquireError> {
+-        self.semaphore.try_acquire().map(|p| self.permit(p))
+-    }
+-
+-    fn permit(&self, permit: tokio::sync::SemaphorePermit<'_>) -> Permit<'_, T> {
+-        // The semaphore permit is returned manually by `return_permit`
+-        // which takes care of `owed` permits.
+-        permit.forget();
+-        Permit {
++    ///
++    /// If the slot holds an object it's returned together with the permit
++    /// which is occupied by it.
++    pub(crate) fn acquire(&self, queue_mode: QueueMode) -> Acquire<'_, T> {
++        Acquire {
+             slots: self,
+-            occupied: false,
++            queue_mode,
++            key: None,
+         }
+     }
+ 
+-    /// Returns a permit of an acquired or leased slot to the semaphore
+-    /// unless it's owed due to the pool being shrunk.
+-    fn return_permit(&self, state: &mut State<T>) {
+-        if state.owed > 0 {
+-            state.owed -= 1;
+-        } else {
+-            self.semaphore.add_permits(1);
++    #[allow(clippy::type_complexity)]
++    pub(crate) fn try_acquire(
++        &self,
++        queue_mode: QueueMode,
++    ) -> Result<(Permit<'_, T>, Option<T>), TryAcquireError> {
++        let mut state = self.lock();
++        if state.closed {
++            return Err(TryAcquireError::Closed);
++        }
++        if state.held >= state.max_size || !state.waiters.is_empty() {
++            return Err(TryAcquireError::NoPermits);
+         }
++        state.held += 1;
++        let obj = state.pop(queue_mode);
++        drop(state);
++        Ok((
++            Permit {
++                slots: self,
++                occupied: obj.is_some(),
++            },
++            obj,
++        ))
+     }
+ 
+     /// Hands back the object of a leased slot.
+@@ -112,23 +172,33 @@ impl<T> Slots<T> {
+     #[must_use]
+     pub(crate) fn release(&self, obj: T) -> Option<T> {
+         let mut state = self.lock();
+-        let rejected = if state.owed > 0 {
++        if state.held > state.max_size {
++            // The pool was shrunk while this slot was in use.
++            state.held -= 1;
+             state.size -= 1;
+-            Some(obj)
+-        } else {
+-            debug_assert!(state.size <= state.max_size);
+-            state.idle.push_back(obj);
+-            None
+-        };
+-        self.return_permit(&mut state);
+-        rejected
++            return Some(obj);
++        }
++        if let Some(key) = state.waiters.pop_front() {
++            // The slot changes hands. `held` stays the same.
++            let waker = state.waiters.resolve(key, Waiter::Granted(Some(obj)));
++            drop(state);
++            waker.wake();
++            return None;
++        }
++        state.held -= 1;
++        state.idle.push_back(obj);
++        None
+     }
+ 
+     /// Hands back a leased slot whose object is removed from the pool.
+     pub(crate) fn remove(&self) {
+         let mut state = self.lock();
+         state.size -= 1;
+-        self.return_permit(&mut state);
++        let waker = state.hand_back();
++        drop(state);
++        if let Some(waker) = waker {
++            waker.wake();
++        }
+     }
+ 
+     /// Changes the `max_size`.
+@@ -137,15 +207,14 @@ impl<T> Slots<T> {
+     #[must_use]
+     pub(crate) fn resize(&self, max_size: usize) -> Vec<T> {
+         let mut removed = Vec::new();
+-        if self.semaphore.is_closed() {
++        let mut wakers = Vec::new();
++        let mut state = self.lock();
++        if state.closed {
+             return removed;
+         }
+-        let mut state = self.lock();
+         let old_max_size = state.max_size;
+         state.max_size = max_size;
+         if max_size < old_max_size {
+-            let diff = old_max_size - max_size;
+-            state.owed += diff - self.semaphore.forget_permits(diff);
+             while state.size > state.max_size {
+                 let Some(obj) = state.idle.pop_front() else {
+                     break;
+@@ -155,11 +224,18 @@ impl<T> Slots<T> {
+             }
+             state.idle.shrink_to(max_size);
+         } else if max_size > old_max_size {
+-            let diff = max_size - old_max_size;
+-            let paid = diff.min(state.owed);
+-            state.owed -= paid;
+-            state.idle.reserve_exact(diff);
+-            self.semaphore.add_permits(diff - paid);
++            state.idle.reserve_exact(max_size - old_max_size);
++            while state.held < state.max_size {
++                let Some(key) = state.waiters.pop_front() else {
++                    break;
++                };
++                state.held += 1;
++                wakers.push(state.waiters.resolve(key, Waiter::Granted(None)));
++            }
++        }
++        drop(state);
++        for waker in wakers {
++            waker.wake();
+         }
+         removed
+     }
+@@ -189,13 +265,28 @@ impl<T> Slots<T> {
+     /// Returns the idle objects which were removed from the pool.
+     #[must_use]
+     pub(crate) fn close(&self) -> Vec<T> {
+-        let removed = self.resize(0);
+-        self.semaphore.close();
++        let mut state = self.lock();
++        if state.closed {
++            return Vec::new();
++        }
++        state.closed = true;
++        state.max_size = 0;
++        let removed: Vec<T> = state.idle.drain(..).collect();
++        state.size -= removed.len();
++        state.idle.shrink_to(0);
++        let mut wakers = Vec::new();
++        while let Some(key) = state.waiters.pop_front() {
++            wakers.push(state.waiters.resolve(key, Waiter::Closed));
++        }
++        drop(state);
++        for waker in wakers {
++            waker.wake();
++        }
+         removed
+     }
+ 
+     pub(crate) fn is_closed(&self) -> bool {
+-        self.semaphore.is_closed()
++        self.lock().closed
+     }
+ 
+     pub(crate) fn status(&self) -> SlotsStatus {
+@@ -207,6 +298,82 @@ impl<T> Slots<T> {
+     }
+ }
+ 
++/// Future returned by [`Slots::acquire`].
++///
++/// Dropping it gives up the place in the queue. A slot which was already
++/// granted but not picked up is handed back.
++#[must_use = "futures do nothing unless polled"]
++#[derive(Debug)]
++pub(crate) struct Acquire<'a, T> {
++    slots: &'a Slots<T>,
++    queue_mode: QueueMode,
++    /// Key of the waiter while queued
++    key: Option<usize>,
++}
++
++impl<'a, T> Future for Acquire<'a, T> {
++    type Output = Result<(Permit<'a, T>, Option<T>), Closed>;
++
++    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
++        let slots = self.slots;
++        let mut state = slots.lock();
++        let obj = match self.key {
++            None => {
++                if state.closed {
++                    return Poll::Ready(Err(Closed));
++                }
++                if state.held >= state.max_size || !state.waiters.is_empty() {
++                    self.key = Some(state.waiters.push_back(cx.waker().clone()));
++                    return Poll::Pending;
++                }
++                state.held += 1;
++                state.pop(self.queue_mode)
++            }
++            Some(key) => {
++                if let Waiter::Waiting(waker) = state.waiters.get_mut(key) {
++                    if !waker.will_wake(cx.waker()) {
++                        waker.clone_from(cx.waker());
++                    }
++                    return Poll::Pending;
++                }
++                self.key = None;
++                match state.waiters.remove(key) {
++                    Waiter::Granted(Some(obj)) => Some(obj),
++                    Waiter::Granted(None) => state.pop(self.queue_mode),
++                    _ => return Poll::Ready(Err(Closed)),
++                }
++            }
++        };
++        drop(state);
++        Poll::Ready(Ok((
++            Permit {
++                slots,
++                occupied: obj.is_some(),
++            },
++            obj,
++        )))
++    }
++}
++
++impl<T> Drop for Acquire<'_, T> {
++    fn drop(&mut self) {
++        let Some(key) = self.key.take() else {
++            return;
++        };
++        let waiter = self.slots.lock().waiters.remove(key);
++        // A slot which was granted but never picked up goes to the next
++        // waiter or back into the pool.
++        match waiter {
++            Waiter::Granted(Some(obj)) => drop(self.slots.release(obj)),
++            Waiter::Granted(None) => drop(Permit {
++                slots: self.slots,
++                occupied: false,
++            }),
++            _ => {}
++        }
++    }
++}
++
+ /// An acquired slot.
+ ///
+ /// Dropping it hands the slot back. If it's [occupied](Permit::occupy)
+@@ -224,11 +391,7 @@ impl<T> Permit<'_, T> {
+     /// occupied by that object.
+     pub(crate) fn pop(&mut self, queue_mode: QueueMode) -> Option<T> {
+         debug_assert!(!self.occupied);
+-        let mut state = self.slots.lock();
+-        let obj = match queue_mode {
+-            QueueMode::Fifo => state.idle.pop_front(),
+-            QueueMode::Lifo => state.idle.pop_back(),
+-        };
++        let obj = self.slots.lock().pop(queue_mode);
+         self.occupied = obj.is_some();
+         obj
+     }
+@@ -275,7 +438,140 @@ impl<T> Drop for Permit<'_, T> {
+         if self.occupied {
+             state.size -= 1;
+         }
+-        self.slots.return_permit(&mut state);
++        let waker = state.hand_back();
++        drop(state);
++        if let Some(waker) = waker {
++            waker.wake();
++        }
++    }
++}
++
++const NIL: usize = usize::MAX;
++
++/// FIFO queue of tasks waiting for a slot.
++///
++/// This is a doubly linked list backed by a `Vec`. Enqueueing, dequeueing
++/// and removing an arbitrary waiter (cancellation) are all `O(1)` and
++/// don't allocate once the `Vec` has grown to the number of concurrent
++/// waiters.
++#[derive(Debug)]
++struct Waiters<T> {
++    nodes: Vec<Node<T>>,
++    /// First and last waiter in the queue
++    head: usize,
++    tail: usize,
++    /// First unused node
++    free: usize,
++}
++
++#[derive(Debug)]
++struct Node<T> {
++    prev: usize,
++    next: usize,
++    waiter: Waiter<T>,
++}
++
++#[derive(Debug)]
++enum Waiter<T> {
++    /// Unused node
++    Free,
++    /// Queued. The waker is woken once the waiter is resolved.
++    Waiting(Waker),
++    /// A slot was granted, optionally together with an object. The waiter
++    /// has left the queue but still needs to pick this up.
++    Granted(Option<T>),
++    /// The [`Slots`] were closed.
++    Closed,
++}
++
++impl<T> Waiters<T> {
++    const fn new() -> Self {
++        Self {
++            nodes: Vec::new(),
++            head: NIL,
++            tail: NIL,
++            free: NIL,
++        }
++    }
++
++    /// Whether nobody is queued. Waiters which were resolved but not
++    /// picked up, yet, don't count.
++    fn is_empty(&self) -> bool {
++        self.head == NIL
++    }
++
++    fn get_mut(&mut self, key: usize) -> &mut Waiter<T> {
++        &mut self.nodes[key].waiter
++    }
++
++    /// Appends a waiter to the queue and returns its key.
++    fn push_back(&mut self, waker: Waker) -> usize {
++        let node = Node {
++            prev: self.tail,
++            next: NIL,
++            waiter: Waiter::Waiting(waker),
++        };
++        let key = if self.free == NIL {
++            self.nodes.push(node);
++            self.nodes.len() - 1
++        } else {
++            let key = self.free;
++            self.free = self.nodes[key].next;
++            self.nodes[key] = node;
++            key
++        };
++        if self.tail == NIL {
++            self.head = key;
++        } else {
++            self.nodes[self.tail].next = key;
++        }
++        self.tail = key;
++        key
++    }
++
++    fn unlink(&mut self, key: usize) {
++        let (prev, next) = (self.nodes[key].prev, self.nodes[key].next);
++        if prev == NIL {
++            self.head = next;
++        } else {
++            self.nodes[prev].next = next;
++        }
++        if next == NIL {
++            self.tail = prev;
++        } else {
++            self.nodes[next].prev = prev;
++        }
++    }
++
++    /// Takes the first waiter out of the queue. It must be resolved via
++    /// [`Waiters::resolve`] right away.
++    fn pop_front(&mut self) -> Option<usize> {
++        let key = self.head;
++        if key == NIL {
++            return None;
++        }
++        self.unlink(key);
++        Some(key)
++    }
++
++    /// Stores the outcome for a waiter which was taken out of the queue
++    /// and returns its waker.
++    fn resolve(&mut self, key: usize, outcome: Waiter<T>) -> Waker {
++        match std::mem::replace(&mut self.nodes[key].waiter, outcome) {
++            Waiter::Waiting(waker) => waker,
++            _ => unreachable!("waiter resolved twice"),
++        }
++    }
++
++    /// Removes a waiter no matter its state and returns that state.
++    fn remove(&mut self, key: usize) -> Waiter<T> {
++        if matches!(self.nodes[key].waiter, Waiter::Waiting(_)) {
++            self.unlink(key);
++        }
++        let waiter = std::mem::replace(&mut self.nodes[key].waiter, Waiter::Free);
++        self.nodes[key].next = self.free;
++        self.free = key;
++        waiter
+     }
+ }
+ 
+@@ -283,12 +579,16 @@ impl<T> Drop for Permit<'_, T> {
+ mod tests {
+     use super::*;
+ 
++    const FIFO: QueueMode = QueueMode::Fifo;
++
+     fn available<T>(slots: &Slots<T>) -> usize {
+-        slots.semaphore.available_permits()
++        let state = slots.lock();
++        state.max_size.saturating_sub(state.held)
+     }
+ 
+     fn owed<T>(slots: &Slots<T>) -> usize {
+-        slots.lock().owed
++        let state = slots.lock();
++        state.held.saturating_sub(state.max_size)
+     }
+ 
+     fn idle<T>(slots: &Slots<T>) -> usize {
+@@ -297,8 +597,8 @@ mod tests {
+ 
+     /// Acquires a slot, creates an object and leases it.
+     fn lease(slots: &Slots<u32>, obj: u32) -> u32 {
+-        let mut permit = slots.try_acquire().unwrap();
+-        assert_eq!(permit.pop(QueueMode::Fifo), None);
++        let (mut permit, idle) = slots.try_acquire(FIFO).unwrap();
++        assert_eq!(idle, None);
+         assert_eq!(permit.occupy(), None);
+         permit.lease();
+         obj
+@@ -335,19 +635,19 @@ mod tests {
+         let (a, b) = (lease(&slots, 1), lease(&slots, 2));
+         assert_eq!(slots.release(a), None);
+         assert_eq!(slots.release(b), None);
+-        let mut permit = slots.try_acquire().unwrap();
+-        assert_eq!(permit.pop(QueueMode::Lifo), Some(2));
++        let (permit, obj) = slots.try_acquire(QueueMode::Lifo).unwrap();
++        assert_eq!(obj, Some(2));
+         drop(permit);
+-        let mut permit = slots.try_acquire().unwrap();
+-        assert_eq!(permit.pop(QueueMode::Fifo), Some(1));
++        let (_permit, obj) = slots.try_acquire(QueueMode::Fifo).unwrap();
++        assert_eq!(obj, Some(1));
+     }
+ 
+     #[test]
+     fn drop_permit() {
+         let slots = Slots::<u32>::new(1);
+-        drop(slots.try_acquire().unwrap());
++        drop(slots.try_acquire(FIFO).unwrap());
+         assert_eq!(available(&slots), 1);
+-        let mut permit = slots.try_acquire().unwrap();
++        let (mut permit, _) = slots.try_acquire(FIFO).unwrap();
+         assert_eq!(permit.occupy(), None);
+         assert_eq!(slots.status().size, 1);
+         drop(permit);
+@@ -360,16 +660,34 @@ mod tests {
+         let slots = Slots::new(1);
+         let obj = lease(&slots, 1);
+         assert_eq!(slots.release(obj), None);
+-        let mut permit = slots.try_acquire().unwrap();
+-        assert_eq!(permit.pop(QueueMode::Fifo), Some(1));
++        let (mut permit, obj) = slots.try_acquire(FIFO).unwrap();
++        assert_eq!(obj, Some(1));
+         permit.vacate();
+         assert_eq!(slots.status().size, 0);
++        assert_eq!(permit.pop(FIFO), None);
+         assert_eq!(permit.occupy(), None);
+         permit.lease();
+         assert_eq!(slots.status().size, 1);
+         assert_eq!(available(&slots), 0);
+     }
+ 
++    // After a failed recycle the next idle object is taken.
++    #[test]
++    fn vacate_and_pop() {
++        let slots = Slots::new(2);
++        let (a, b) = (lease(&slots, 1), lease(&slots, 2));
++        assert_eq!(slots.release(a), None);
++        assert_eq!(slots.release(b), None);
++        let (mut permit, obj) = slots.try_acquire(FIFO).unwrap();
++        assert_eq!(obj, Some(1));
++        permit.vacate();
++        assert_eq!(permit.pop(FIFO), Some(2));
++        permit.lease();
++        assert_eq!(slots.status().size, 1);
++        assert_eq!(available(&slots), 1);
++        assert_eq!(idle(&slots), 0);
++    }
++
+     #[test]
+     fn remove() {
+         let slots = Slots::new(1);
+@@ -431,7 +749,7 @@ mod tests {
+     #[test]
+     fn shrink_acquired() {
+         let slots = Slots::<u32>::new(2);
+-        let permit = slots.try_acquire().unwrap();
++        let permit = slots.try_acquire(FIFO).unwrap();
+         assert!(slots.resize(0).is_empty());
+         assert_eq!(owed(&slots), 1);
+         drop(permit);
+@@ -444,8 +762,8 @@ mod tests {
+     #[test]
+     fn shrink_creating() {
+         let slots = Slots::new(2);
+-        let mut creating = slots.try_acquire().unwrap();
+-        assert_eq!(creating.pop(QueueMode::Fifo), None);
++        let (mut creating, idle) = slots.try_acquire(FIFO).unwrap();
++        assert_eq!(idle, None);
+         let obj = lease(&slots, 1);
+         assert_eq!(slots.release(obj), None);
+         assert!(slots.resize(1).is_empty());
+@@ -503,7 +821,10 @@ mod tests {
+         assert_eq!(slots.release(a), None);
+         assert_eq!(slots.close(), vec![1]);
+         assert!(slots.is_closed());
+-        assert!(matches!(slots.try_acquire(), Err(TryAcquireError::Closed)));
++        assert!(matches!(
++            slots.try_acquire(FIFO),
++            Err(TryAcquireError::Closed)
++        ));
+         assert_eq!(slots.release(b), Some(2));
+         assert_eq!(
+             slots.status(),
+@@ -520,24 +841,236 @@ mod tests {
+     async fn acquire_waits_for_release() {
+         let slots = Slots::new(1);
+         let obj = lease(&slots, 1);
+-        let mut acquire = std::pin::pin!(slots.acquire());
++        let mut acquire = std::pin::pin!(slots.acquire(FIFO));
+         assert!(poll_once(acquire.as_mut()).is_none());
+         assert_eq!(slots.release(obj), None);
+-        let mut permit = acquire.await.unwrap();
+-        assert_eq!(permit.pop(QueueMode::Fifo), Some(1));
++        let (_permit, obj) = acquire.await.unwrap();
++        assert_eq!(obj, Some(1));
+     }
+ 
+     #[tokio::test]
+     async fn acquire_fails_on_close() {
+         let slots = Slots::<u32>::new(0);
+-        let mut acquire = std::pin::pin!(slots.acquire());
++        let mut acquire = std::pin::pin!(slots.acquire(FIFO));
+         assert!(poll_once(acquire.as_mut()).is_none());
+         drop(slots.close());
+         assert!(acquire.await.is_err());
+     }
+ 
+-    fn poll_once<F: Future>(f: std::pin::Pin<&mut F>) -> Option<F::Output> {
+-        use std::task::{Context, Poll, Waker};
++    // The object is handed over to the waiter directly. It never shows
++    // up in the idle queue and can't be taken by somebody else.
++    #[test]
++    fn release_hands_object_to_first_waiter() {
++        let slots = Slots::new(1);
++        let obj = lease(&slots, 1);
++        let mut first = slots.acquire(FIFO);
++        let mut second = slots.acquire(FIFO);
++        assert!(poll_once(Pin::new(&mut first)).is_none());
++        assert!(poll_once(Pin::new(&mut second)).is_none());
++        assert_eq!(slots.release(obj), None);
++        assert_eq!(idle(&slots), 0);
++        assert!(matches!(
++            slots.try_acquire(FIFO),
++            Err(TryAcquireError::NoPermits)
++        ));
++        assert!(poll_once(Pin::new(&mut second)).is_none());
++        let (permit, obj) = poll_once(Pin::new(&mut first)).unwrap().unwrap();
++        assert_eq!(obj, Some(1));
++        permit.lease();
++        assert_eq!(slots.release(1), None);
++        let (_permit, obj) = poll_once(Pin::new(&mut second)).unwrap().unwrap();
++        assert_eq!(obj, Some(1));
++    }
++
++    #[test]
++    fn remove_grants_empty_slot_to_waiter() {
++        let slots = Slots::new(1);
++        let _obj = lease(&slots, 1);
++        let mut acquire = slots.acquire(FIFO);
++        assert!(poll_once(Pin::new(&mut acquire)).is_none());
++        slots.remove();
++        let (_permit, obj) = poll_once(Pin::new(&mut acquire)).unwrap().unwrap();
++        assert_eq!(obj, None);
++        assert_eq!(available(&slots), 0);
++        assert_eq!(slots.status().size, 0);
++    }
++
++    #[test]
++    fn cancel_while_waiting() {
++        let slots = Slots::new(1);
++        let obj = lease(&slots, 1);
++        let mut first = slots.acquire(FIFO);
++        let mut second = slots.acquire(FIFO);
++        assert!(poll_once(Pin::new(&mut first)).is_none());
++        assert!(poll_once(Pin::new(&mut second)).is_none());
++        drop(first);
++        assert_eq!(slots.release(obj), None);
++        let (_permit, obj) = poll_once(Pin::new(&mut second)).unwrap().unwrap();
++        assert_eq!(obj, Some(1));
++    }
++
++    // A waiter which is cancelled after the object was handed to it
++    // passes it on to the next one in line (or back into the pool).
++    #[test]
++    fn cancel_after_grant() {
++        let slots = Slots::new(1);
++        let obj = lease(&slots, 1);
++        let mut first = slots.acquire(FIFO);
++        let mut second = slots.acquire(FIFO);
++        assert!(poll_once(Pin::new(&mut first)).is_none());
++        assert!(poll_once(Pin::new(&mut second)).is_none());
++        assert_eq!(slots.release(obj), None);
++        drop(first);
++        assert_eq!(idle(&slots), 0);
++        drop(second);
++        assert_eq!(idle(&slots), 1);
++        assert_eq!(available(&slots), 1);
++        assert_eq!(slots.status().size, 1);
++    }
++
++    // Same as above for a slot which was granted without an object.
++    #[test]
++    fn cancel_after_grant_of_empty_slot() {
++        let slots = Slots::new(1);
++        let _obj = lease(&slots, 1);
++        let mut first = slots.acquire(FIFO);
++        let mut second = slots.acquire(FIFO);
++        assert!(poll_once(Pin::new(&mut first)).is_none());
++        assert!(poll_once(Pin::new(&mut second)).is_none());
++        slots.remove();
++        drop(first);
++        assert_eq!(available(&slots), 0);
++        let (_permit, obj) = poll_once(Pin::new(&mut second)).unwrap().unwrap();
++        assert_eq!(obj, None);
++    }
++
++    #[test]
++    fn grow_wakes_waiters() {
++        let slots = Slots::<u32>::new(0);
++        let mut acquires = [
++            slots.acquire(FIFO),
++            slots.acquire(FIFO),
++            slots.acquire(FIFO),
++        ];
++        for acquire in &mut acquires {
++            assert!(poll_once(Pin::new(acquire)).is_none());
++        }
++        assert!(slots.resize(2).is_empty());
++        let [first, second, third] = &mut acquires;
++        let first = poll_once(Pin::new(first)).unwrap().unwrap();
++        let _second = poll_once(Pin::new(second)).unwrap().unwrap();
++        assert!(poll_once(Pin::new(&mut *third)).is_none());
++        assert_eq!(available(&slots), 0);
++        drop(first);
++        assert!(poll_once(Pin::new(third)).unwrap().is_ok());
++    }
++
++    #[test]
++    fn wakes_the_right_task() {
++        use std::{
++            sync::{
++                Arc,
++                atomic::{AtomicUsize, Ordering},
++            },
++            task::Wake,
++        };
++
++        struct Counter(AtomicUsize);
++        impl Wake for Counter {
++            fn wake(self: Arc<Self>) {
++                let _ = self.0.fetch_add(1, Ordering::SeqCst);
++            }
++        }
++        let counters = [(); 3].map(|_| Arc::new(Counter(AtomicUsize::new(0))));
++        let wakers = counters.clone().map(Waker::from);
++        let woken = || counters.clone().map(|c| c.0.load(Ordering::SeqCst));
++
++        let slots = Slots::new(1);
++        let obj = lease(&slots, 1);
++        let mut first = slots.acquire(FIFO);
++        let mut second = slots.acquire(FIFO);
++        // The waker of a later poll replaces the one of an earlier poll.
++        for waker in [&wakers[0], &wakers[1]] {
++            let mut cx = Context::from_waker(waker);
++            assert!(Pin::new(&mut first).poll(&mut cx).is_pending());
++        }
++        let mut cx = Context::from_waker(&wakers[2]);
++        assert!(Pin::new(&mut second).poll(&mut cx).is_pending());
++        assert_eq!(slots.release(obj), None);
++        assert_eq!(woken(), [0, 1, 0]);
++        drop(first);
++        assert_eq!(woken(), [0, 1, 1]);
++    }
++
++    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
++    async fn stress() {
++        use std::sync::{
++            Arc,
++            atomic::{AtomicBool, AtomicUsize, Ordering},
++        };
++
++        const POOL_SIZE: usize = 3;
++        const TASKS: usize = 64;
++        const ITERATIONS: usize = 2_000;
++
++        let slots = Arc::new(Slots::<usize>::new(POOL_SIZE));
++        let created = Arc::new(AtomicUsize::new(0));
++        let in_use = Arc::new([(); POOL_SIZE].map(|_| AtomicBool::new(false)));
++        let handles: Vec<_> = (0..TASKS)
++            .map(|task| {
++                let (slots, created, in_use) = (slots.clone(), created.clone(), in_use.clone());
++                tokio::spawn(async move {
++                    for i in 0..ITERATIONS {
++                        let acquire = slots.acquire(QueueMode::Fifo);
++                        // Cancel some of the acquires half way
++                        let (mut permit, obj) = if (task + i) % 7 == 0 {
++                            let Ok(acquired) =
++                                tokio::time::timeout(std::time::Duration::from_micros(50), acquire)
++                                    .await
++                            else {
++                                continue;
++                            };
++                            acquired.unwrap()
++                        } else {
++                            acquire.await.unwrap()
++                        };
++                        let obj = match obj {
++                            Some(obj) => obj,
++                            None => {
++                                let obj = created.fetch_add(1, Ordering::SeqCst);
++                                assert!(obj < POOL_SIZE, "too many objects created");
++                                assert!(permit.occupy().is_none());
++                                obj
++                            }
++                        };
++                        permit.lease();
++                        assert!(
++                            !in_use[obj].swap(true, Ordering::SeqCst),
++                            "object used twice"
++                        );
++                        if i % 3 == 0 {
++                            tokio::task::yield_now().await;
++                        }
++                        assert!(in_use[obj].swap(false, Ordering::SeqCst));
++                        assert!(slots.release(obj).is_none());
++                    }
++                })
++            })
++            .collect();
++        for handle in handles {
++            handle.await.unwrap();
++        }
++        let state = slots.lock();
++        assert_eq!(state.held, 0);
++        assert!(state.waiters.is_empty());
++        assert_eq!(state.size, created.load(Ordering::SeqCst));
++        assert_eq!(state.idle.len(), state.size);
++        let mut objs: Vec<_> = state.idle.iter().copied().collect();
++        objs.sort_unstable();
++        assert_eq!(objs, (0..state.size).collect::<Vec<_>>());
++    }
++
++    fn poll_once<F: Future>(f: Pin<&mut F>) -> Option<F::Output> {
+         match f.poll(&mut Context::from_waker(Waker::noop())) {
+             Poll::Ready(v) => Some(v),
+             Poll::Pending => None,
+@@ -558,7 +1091,7 @@ mod tests {
+ 
+     #[derive(Debug, PartialEq)]
+     enum Held {
+-        /// Just acquired
++        /// Holding no object. The pool is checked for an idle one.
+         Vacant,
+         /// No idle object was found and a new one is being created
+         Creating,
+@@ -566,6 +1099,12 @@ mod tests {
+         Occupied(u32),
+     }
+ 
++    impl Held {
++        fn new(obj: Option<u32>) -> Self {
++            obj.map_or(Self::Creating, Self::Occupied)
++        }
++    }
++
+     /// Applies random sequences of operations and checks the invariants
+     /// of [`Slots`] after each of them.
+     #[test]
+@@ -573,24 +1112,22 @@ mod tests {
+         for seed in 1..=2000u64 {
+             let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+             let slots = Slots::<u32>::new(rng.next(5));
++            let mut waiting: Vec<Acquire<'_, u32>> = Vec::new();
+             let mut held: Vec<(Permit<'_, u32>, Held)> = Vec::new();
+             let mut leased: Vec<u32> = Vec::new();
+             let mut next_id = 0;
+             for step in 0..200 {
+-                match rng.next(10) {
++                match rng.next(13) {
+                     0 | 1 => {
+-                        if let Ok(permit) = slots.try_acquire() {
+-                            held.push((permit, Held::Vacant));
++                        if let Ok((permit, obj)) = slots.try_acquire(FIFO) {
++                            held.push((permit, Held::new(obj)));
+                         }
+                     }
+                     2 if !held.is_empty() => {
+                         let i = rng.next(held.len());
+                         let (permit, state) = &mut held[i];
+                         match state {
+-                            Held::Vacant => match permit.pop(QueueMode::Fifo) {
+-                                Some(obj) => *state = Held::Occupied(obj),
+-                                None => *state = Held::Creating,
+-                            },
++                            Held::Vacant => *state = Held::new(permit.pop(FIFO)),
+                             Held::Creating => {
+                                 let _ = permit.occupy();
+                                 next_id += 1;
+@@ -626,52 +1163,116 @@ mod tests {
+                     8 => {
+                         let _ = slots.retain(|obj| *obj % 3 != 0);
+                     }
++                    // Wait for a slot
++                    9 | 10 => {
++                        let mut acquire = slots.acquire(FIFO);
++                        match poll_once(Pin::new(&mut acquire)) {
++                            Some(acquired) => {
++                                let (permit, obj) = acquired.unwrap();
++                                held.push((permit, Held::new(obj)));
++                            }
++                            None => waiting.push(acquire),
++                        }
++                    }
++                    // Give up waiting
++                    11 if !waiting.is_empty() => {
++                        drop(waiting.swap_remove(rng.next(waiting.len())));
++                    }
+                     _ => {}
+                 }
++                // Tasks which were woken pick up their slot. This happens
++                // in random order and not necessarily right away.
++                if rng.next(2) == 0 {
++                    for i in (0..waiting.len()).rev() {
++                        if rng.next(3) == 0 {
++                            continue;
++                        }
++                        if let Some(acquired) = poll_once(Pin::new(&mut waiting[i])) {
++                            drop(waiting.swap_remove(i));
++                            let (permit, obj) = acquired.unwrap();
++                            held.push((permit, Held::new(obj)));
++                        }
++                    }
++                }
+                 let ctx = format!("seed {seed}, step {step}");
+-                check(&slots, &held, &leased, &ctx);
++                check(&slots, &waiting, &held, &leased, &ctx);
+             }
+             // Hand everything back. The pool must end up in a clean state.
++            drop(waiting);
+             drop(held);
+             for obj in leased {
+                 let _ = slots.release(obj);
+             }
+             let state = slots.lock();
+-            assert_eq!(state.owed, 0, "seed {seed}");
+-            assert_eq!(available(&slots), state.max_size, "seed {seed}");
++            assert_eq!(state.held, 0, "seed {seed}");
++            assert!(state.waiters.is_empty(), "seed {seed}");
++            assert!(
++                state
++                    .waiters
++                    .nodes
++                    .iter()
++                    .all(|n| matches!(n.waiter, Waiter::Free)),
++                "seed {seed}"
++            );
+             assert_eq!(state.idle.len(), state.size, "seed {seed}");
+             assert!(state.size <= state.max_size, "seed {seed}");
+         }
+     }
+ 
+-    fn check(slots: &Slots<u32>, held: &[(Permit<'_, u32>, Held)], leased: &[u32], ctx: &str) {
++    fn check(
++        slots: &Slots<u32>,
++        waiting: &[Acquire<'_, u32>],
++        held: &[(Permit<'_, u32>, Held)],
++        leased: &[u32],
++        ctx: &str,
++    ) {
+         let state = slots.lock();
+-        let available = available(slots);
+-        let held_count = held.len() + leased.len();
++        // Waiters which were granted a slot but didn't pick it up, yet
++        let granted: Vec<_> = state
++            .waiters
++            .nodes
++            .iter()
++            .filter_map(|n| match &n.waiter {
++                Waiter::Granted(obj) => Some(obj),
++                _ => None,
++            })
++            .collect();
++        let queued = state
++            .waiters
++            .nodes
++            .iter()
++            .filter(|n| matches!(n.waiter, Waiter::Waiting(_)))
++            .count();
++        assert_eq!(queued + granted.len(), waiting.len(), "waiters ({ctx})");
++        assert_eq!(queued == 0, state.waiters.is_empty(), "queue ({ctx})");
+         assert_eq!(
+-            available + held_count,
+-            state.max_size + state.owed,
+-            "permits ({ctx})"
++            state.held,
++            granted.len() + held.len() + leased.len(),
++            "held ({ctx})"
+         );
++        // Nobody waits while a slot is available.
+         assert!(
+-            state.owed == 0 || available == 0,
+-            "owed with available permits ({ctx})"
++            queued == 0 || state.held >= state.max_size,
++            "waiting with available slots ({ctx})"
+         );
++        // Objects which were handed over to a waiter but not picked up, yet
++        let handed_over = granted.iter().filter(|obj| obj.is_some()).count();
+         let occupied = held
+             .iter()
+             .filter(|(_, h)| matches!(h, Held::Occupied(_)))
+             .count();
+         assert_eq!(
+             state.size,
+-            state.idle.len() + occupied + leased.len(),
++            state.idle.len() + handed_over + occupied + leased.len(),
+             "size ({ctx})"
+         );
++        let owed = state.held.saturating_sub(state.max_size);
+         assert!(
+-            state.size <= state.max_size + state.owed,
++            state.size <= state.max_size + owed,
+             "size {} exceeds max_size {} + owed {} ({ctx})",
+             state.size,
+             state.max_size,
+-            state.owed,
++            owed,
+         );
+     }
+ }

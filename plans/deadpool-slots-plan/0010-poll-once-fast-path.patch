@@ -1,0 +1,68 @@
+diff --git a/crates/deadpool/src/managed/pool.rs b/crates/deadpool/src/managed/pool.rs
+index 26273fe..797639b 100644
+--- a/crates/deadpool/src/managed/pool.rs
++++ b/crates/deadpool/src/managed/pool.rs
+@@ -2,12 +2,14 @@
+ use std::time::Instant;
+ use std::{
+     fmt,
+-    future::Future,
++    future::{Future, poll_fn},
+     marker::PhantomData,
++    pin::Pin,
+     sync::{
+         Arc, Weak,
+         atomic::{AtomicUsize, Ordering},
+     },
++    task::Poll,
+     time::Duration,
+ };
+ 
+@@ -106,31 +108,34 @@ impl<M: Manager, W: From<Object<M>>> Pool<M, W> {
+             return Err(PoolError::NoRuntimeSpecified);
+         }
+ 
+-        // Fast path: try to grab a slot without creating an `Acquire`
+-        // future (and possibly a timer).
+-        let (mut permit, mut idle_obj) =
++        // Fast path: a non-blocking get never enqueues itself.
++        let (mut permit, mut idle_obj) = if non_blocking {
+             match self.inner.slots.try_acquire(self.inner.config.queue_mode) {
+                 Ok(acquired) => acquired,
+                 Err(TryAcquireError::Closed) => return Err(PoolError::Closed),
+-                Err(TryAcquireError::NoPermits) if non_blocking => {
++                Err(TryAcquireError::NoPermits) => {
+                     return Err(PoolError::Timeout(TimeoutType::Wait));
+                 }
+-                Err(TryAcquireError::NoPermits) => {
++            }
++        } else {
++            // Poll the `Acquire` future once before setting up a timer. If
++            // no slot is available this first poll already enqueues the
++            // task, so the shared state is only locked once.
++            let mut acquire = self.inner.slots.acquire(self.inner.config.queue_mode);
++            match poll_fn(|cx| Poll::Ready(Pin::new(&mut acquire).poll(cx))).await {
++                Poll::Ready(Ok(acquired)) => acquired,
++                Poll::Ready(Err(_)) => return Err(PoolError::Closed),
++                Poll::Pending => {
+                     apply_timeout(
+                         self.inner.runtime,
+                         TimeoutType::Wait,
+                         timeouts.wait,
+-                        async {
+-                            self.inner
+-                                .slots
+-                                .acquire(self.inner.config.queue_mode)
+-                                .await
+-                                .map_err(|_| PoolError::Closed)
+-                        },
++                        async { acquire.await.map_err(|_| PoolError::Closed) },
+                     )
+                     .await?
+                 }
+-            };
++            }
++        };
+ 
+         let inner_obj = loop {
+             let inner_obj = match idle_obj {

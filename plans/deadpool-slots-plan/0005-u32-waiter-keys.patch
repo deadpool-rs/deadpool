@@ -1,0 +1,145 @@
+diff --git a/crates/deadpool/src/managed/slots.rs b/crates/deadpool/src/managed/slots.rs
+index 25c9ff6..3a12f91 100644
+--- a/crates/deadpool/src/managed/slots.rs
++++ b/crates/deadpool/src/managed/slots.rs
+@@ -428,7 +428,7 @@ pub(crate) struct Acquire<'a, T> {
+     slots: &'a Slots<T>,
+     queue_mode: QueueMode,
+     /// Key of the waiter while queued
+-    key: Option<usize>,
++    key: Option<Key>,
+ }
+ 
+ impl<'a, T> Future for Acquire<'a, T> {
+@@ -616,7 +616,12 @@ impl<T> Drop for Permit<'_, T> {
+     }
+ }
+ 
+-const NIL: usize = usize::MAX;
++/// Index of a node in [`Waiters`]. `u32` keeps the hot part of `State`
++/// and the nodes small. More than 4 billion tasks can't wait at the same
++/// time anyway: their nodes alone would need 128 GiB.
++type Key = u32;
++
++const NIL: Key = Key::MAX;
+ 
+ /// FIFO queue of tasks waiting for a slot.
+ ///
+@@ -628,16 +633,16 @@ const NIL: usize = usize::MAX;
+ struct Waiters<T> {
+     nodes: Vec<Node<T>>,
+     /// First and last waiter in the queue
+-    head: usize,
+-    tail: usize,
++    head: Key,
++    tail: Key,
+     /// First unused node
+-    free: usize,
++    free: Key,
+ }
+ 
+ #[derive(Debug)]
+ struct Node<T> {
+-    prev: usize,
+-    next: usize,
++    prev: Key,
++    next: Key,
+     waiter: Waiter<T>,
+ }
+ 
+@@ -671,52 +676,56 @@ impl<T> Waiters<T> {
+         self.head == NIL
+     }
+ 
+-    fn get_mut(&mut self, key: usize) -> &mut Waiter<T> {
+-        &mut self.nodes[key].waiter
++    fn get_mut(&mut self, key: Key) -> &mut Waiter<T> {
++        &mut self.nodes[key as usize].waiter
+     }
+ 
+     /// Appends a waiter to the queue and returns its key.
+-    fn push_back(&mut self, waker: Waker) -> usize {
++    fn push_back(&mut self, waker: Waker) -> Key {
+         let node = Node {
+             prev: self.tail,
+             next: NIL,
+             waiter: Waiter::Waiting(waker),
+         };
+         let key = if self.free == NIL {
++            let key = Key::try_from(self.nodes.len())
++                .ok()
++                .filter(|key| *key != NIL)
++                .expect("too many waiting tasks");
+             self.nodes.push(node);
+-            self.nodes.len() - 1
++            key
+         } else {
+             let key = self.free;
+-            self.free = self.nodes[key].next;
+-            self.nodes[key] = node;
++            self.free = self.nodes[key as usize].next;
++            self.nodes[key as usize] = node;
+             key
+         };
+         if self.tail == NIL {
+             self.head = key;
+         } else {
+-            self.nodes[self.tail].next = key;
++            self.nodes[self.tail as usize].next = key;
+         }
+         self.tail = key;
+         key
+     }
+ 
+-    fn unlink(&mut self, key: usize) {
+-        let (prev, next) = (self.nodes[key].prev, self.nodes[key].next);
++    fn unlink(&mut self, key: Key) {
++        let (prev, next) = (self.nodes[key as usize].prev, self.nodes[key as usize].next);
+         if prev == NIL {
+             self.head = next;
+         } else {
+-            self.nodes[prev].next = next;
++            self.nodes[prev as usize].next = next;
+         }
+         if next == NIL {
+             self.tail = prev;
+         } else {
+-            self.nodes[next].prev = prev;
++            self.nodes[next as usize].prev = prev;
+         }
+     }
+ 
+     /// Takes the first waiter out of the queue. It must be resolved via
+     /// [`Waiters::resolve`] right away.
+-    fn pop_front(&mut self) -> Option<usize> {
++    fn pop_front(&mut self) -> Option<Key> {
+         let key = self.head;
+         if key == NIL {
+             return None;
+@@ -727,20 +736,20 @@ impl<T> Waiters<T> {
+ 
+     /// Stores the outcome for a waiter which was taken out of the queue
+     /// and returns its waker.
+-    fn resolve(&mut self, key: usize, outcome: Waiter<T>) -> Waker {
+-        match std::mem::replace(&mut self.nodes[key].waiter, outcome) {
++    fn resolve(&mut self, key: Key, outcome: Waiter<T>) -> Waker {
++        match std::mem::replace(&mut self.nodes[key as usize].waiter, outcome) {
+             Waiter::Waiting(waker) => waker,
+             _ => unreachable!("waiter resolved twice"),
+         }
+     }
+ 
+     /// Removes a waiter no matter its state and returns that state.
+-    fn remove(&mut self, key: usize) -> Waiter<T> {
+-        if matches!(self.nodes[key].waiter, Waiter::Waiting(_)) {
++    fn remove(&mut self, key: Key) -> Waiter<T> {
++        if matches!(self.nodes[key as usize].waiter, Waiter::Waiting(_)) {
+             self.unlink(key);
+         }
+-        let waiter = std::mem::replace(&mut self.nodes[key].waiter, Waiter::Free);
+-        self.nodes[key].next = self.free;
++        let waiter = std::mem::replace(&mut self.nodes[key as usize].waiter, Waiter::Free);
++        self.nodes[key as usize].next = self.free;
+         self.free = key;
+         waiter
+     }

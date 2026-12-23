@@ -1,0 +1,53 @@
+diff --git a/crates/deadpool/Cargo.toml b/crates/deadpool/Cargo.toml
+index e761f35..2d355ea 100644
+--- a/crates/deadpool/Cargo.toml
++++ b/crates/deadpool/Cargo.toml
+@@ -31,6 +31,8 @@ deadpool-runtime = { version = "0.3", path = "../deadpool-runtime" }
+ # `tokio::sync::Semaphore`. No other features of `tokio` are enabled or used
+ # unless the `rt_tokio_1` feature is enabled.
+ tokio = { version = "1.37", features = ["sync"] }
++# Experiment: spins adaptively and parks every thread on a futex of its own.
++parking_lot = "0.12"
+ 
+ [dev-dependencies]
+ async-std = { version = "1.0", features = ["attributes"] }
+diff --git a/crates/deadpool/src/managed/slots.rs b/crates/deadpool/src/managed/slots.rs
+index 1e8e073..8bd9981 100644
+--- a/crates/deadpool/src/managed/slots.rs
++++ b/crates/deadpool/src/managed/slots.rs
+@@ -72,7 +72,7 @@ pub(crate) enum TryAcquireError {
+ 
+ #[derive(Debug)]
+ pub(crate) struct Slots<T> {
+-    state: Mutex<State<T>>,
++    state: parking_lot::Mutex<State<T>>,
+     /// Whether tasks are queued, as of the last unlock. A new task has to
+     /// queue behind them (fairness), so a `get()` which sees this skips the
+     /// fast path and locks the state once instead of twice. It only changes
+@@ -191,7 +191,7 @@ fn pop<T>(queue: &mut VecDeque<T>, queue_mode: QueueMode) -> Option<T> {
+ impl<T> Slots<T> {
+     pub(crate) fn new(max_size: usize) -> Self {
+         Self {
+-            state: Mutex::new(State {
++            state: parking_lot::Mutex::new(State {
+                 ready: None,
+                 stale: VecDeque::with_capacity(max_size),
+                 size: 0,
+@@ -207,7 +207,7 @@ impl<T> Slots<T> {
+ 
+     fn lock(&self) -> StateGuard<'_, T> {
+         StateGuard {
+-            state: self.state.lock().unwrap(),
++            state: self.state.lock(),
+             queued: &self.queued,
+         }
+     }
+@@ -464,7 +464,7 @@ impl<T> Slots<T> {
+ 
+ /// Locked state of [`Slots`]. Updates the `queued` hint on unlock.
+ struct StateGuard<'a, T> {
+-    state: MutexGuard<'a, State<T>>,
++    state: parking_lot::MutexGuard<'a, State<T>>,
+     queued: &'a AtomicBool,
+ }
+ 

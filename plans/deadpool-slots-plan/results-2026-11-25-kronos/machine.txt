@@ -1,0 +1,11 @@
+Wed Nov 25 05:30:39 PM UTC 2026
+Linux kronos 7.0.0-43-generic #43-Ubuntu SMP PREEMPT_DYNAMIC Fri Oct 23 13:25:25 UTC 2026 x86_64 GNU/Linux
+48
+model name	: AMD EPYC 7443 24-Core Processor
+Thread(s) per core:                      2
+Core(s) per socket:                      24
+Socket(s):                               1
+L3 cache:                                128 MiB (4 instances)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-47
+ 17:30:39 up 16 days, 18:07,  3 users,  load average: 0.60, 4.79, 6.82

@@ -1,0 +1,65 @@
+diff --git a/crates/deadpool/src/managed/pool.rs b/crates/deadpool/src/managed/pool.rs
+index f2bbd46..83a77fa 100644
+--- a/crates/deadpool/src/managed/pool.rs
++++ b/crates/deadpool/src/managed/pool.rs
+@@ -107,29 +107,37 @@ impl<M: Manager, W: From<Object<M>>> Pool<M, W> {
+             None => false,
+         };
+ 
+-        let (mut permit, mut idle_obj) = if non_blocking {
+-            self.inner
+-                .slots
+-                .try_acquire(self.inner.config.queue_mode)
+-                .map_err(|e| match e {
+-                    TryAcquireError::Closed => PoolError::Closed,
+-                    TryAcquireError::NoPermits => PoolError::Timeout(TimeoutType::Wait),
+-                })?
+-        } else {
+-            apply_timeout(
+-                self.inner.runtime,
+-                TimeoutType::Wait,
+-                timeouts.wait,
+-                async {
+-                    self.inner
+-                        .slots
+-                        .acquire(self.inner.config.queue_mode)
+-                        .await
+-                        .map_err(|_| PoolError::Closed)
+-                },
+-            )
+-            .await?
+-        };
++        // Keep reporting a missing runtime even if the fast path below
++        // would succeed without needing a timer.
++        if !non_blocking && timeouts.wait.is_some() && self.inner.runtime.is_none() {
++            return Err(PoolError::NoRuntimeSpecified);
++        }
++
++        // Fast path: try to grab a slot without creating an `Acquire`
++        // future (and possibly a timer).
++        let (mut permit, mut idle_obj) =
++            match self.inner.slots.try_acquire(self.inner.config.queue_mode) {
++                Ok(acquired) => acquired,
++                Err(TryAcquireError::Closed) => return Err(PoolError::Closed),
++                Err(TryAcquireError::NoPermits) if non_blocking => {
++                    return Err(PoolError::Timeout(TimeoutType::Wait));
++                }
++                Err(TryAcquireError::NoPermits) => {
++                    apply_timeout(
++                        self.inner.runtime,
++                        TimeoutType::Wait,
++                        timeouts.wait,
++                        async {
++                            self.inner
++                                .slots
++                                .acquire(self.inner.config.queue_mode)
++                                .await
++                                .map_err(|_| PoolError::Closed)
++                        },
++                    )
++                    .await?
++                }
++            };
+ 
+         let inner_obj = loop {
+             let inner_obj = match idle_obj {

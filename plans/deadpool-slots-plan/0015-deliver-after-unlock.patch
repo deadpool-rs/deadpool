@@ -1,0 +1,463 @@
+diff --git a/crates/deadpool/src/managed/slots.rs b/crates/deadpool/src/managed/slots.rs
+index 6884852..1e8e073 100644
+--- a/crates/deadpool/src/managed/slots.rs
++++ b/crates/deadpool/src/managed/slots.rs
+@@ -155,10 +155,10 @@ impl<T> State<T> {
+     /// Hands back an acquired or leased slot which holds no object.
+     ///
+     /// The slot goes to the first waiter. If nobody is waiting it becomes
+-    /// available. Returns the waker of the waiter which received the slot.
+-    /// It must be woken after the lock was released.
++    /// available. Returns the grant for the waiter which received the slot.
++    /// It must be delivered after the lock was released.
+     #[must_use]
+-    fn hand_back(&mut self) -> Option<Waker> {
++    fn hand_back(&mut self) -> Option<Grant<T>> {
+         if self.held > self.max_size {
+             // The pool was shrunk while this slot was in use.
+             self.held -= 1;
+@@ -166,9 +166,12 @@ impl<T> State<T> {
+         }
+         match self.waiters.pop_front() {
+             // The slot changes hands. `held` stays the same.
+-            Some(key) => {
++            Some(signal) => {
+                 self.creating += 1;
+-                Some(self.waiters.resolve(key, Waiter::Granted(None, false)))
++                Some(Grant {
++                    signal,
++                    outcome: Waiter::Granted(None, false),
++                })
+             }
+             None => {
+                 self.held -= 1;
+@@ -312,13 +315,14 @@ impl<T> Slots<T> {
+             state.size -= 1;
+             return Some(obj);
+         }
+-        if let Some(key) = state.waiters.pop_front() {
++        if let Some(signal) = state.waiters.pop_front() {
+             // The slot changes hands. `held` stays the same.
+-            let waker = state
+-                .waiters
+-                .resolve(key, Waiter::Granted(Some(obj), ready));
+             drop(state);
+-            waker.wake();
++            Grant {
++                signal,
++                outcome: Waiter::Granted(Some(obj), ready),
++            }
++            .deliver(self);
+             return None;
+         }
+         state.held -= 1;
+@@ -334,10 +338,10 @@ impl<T> Slots<T> {
+     pub(crate) fn remove(&self) {
+         let mut state = self.lock();
+         state.size -= 1;
+-        let waker = state.hand_back();
++        let grant = state.hand_back();
+         drop(state);
+-        if let Some(waker) = waker {
+-            waker.wake();
++        if let Some(grant) = grant {
++            grant.deliver(self);
+         }
+     }
+ 
+@@ -347,7 +351,7 @@ impl<T> Slots<T> {
+     #[must_use]
+     pub(crate) fn resize(&self, max_size: usize) -> Vec<T> {
+         let mut removed = Vec::new();
+-        let mut wakers = Vec::new();
++        let mut grants = Vec::new();
+         let mut state = self.lock();
+         if state.closed {
+             return removed;
+@@ -370,17 +374,20 @@ impl<T> Slots<T> {
+             let additional = (state.max_size - old_max_size) as usize;
+             state.stale.reserve_exact(additional);
+             while state.held < state.max_size {
+-                let Some(key) = state.waiters.pop_front() else {
++                let Some(signal) = state.waiters.pop_front() else {
+                     break;
+                 };
+                 state.held += 1;
+                 state.creating += 1;
+-                wakers.push(state.waiters.resolve(key, Waiter::Granted(None, false)));
++                grants.push(Grant {
++                    signal,
++                    outcome: Waiter::Granted(None, false),
++                });
+             }
+         }
+         drop(state);
+-        for waker in wakers {
+-            waker.wake();
++        for grant in grants {
++            grant.deliver(self);
+         }
+         removed
+     }
+@@ -427,13 +434,16 @@ impl<T> Slots<T> {
+         }
+         state.size -= removed.len() as Count;
+         state.stale.shrink_to(0);
+-        let mut wakers = Vec::new();
+-        while let Some(key) = state.waiters.pop_front() {
+-            wakers.push(state.waiters.resolve(key, Waiter::Closed));
++        let mut grants = Vec::new();
++        while let Some(signal) = state.waiters.pop_front() {
++            grants.push(Grant {
++                signal,
++                outcome: Waiter::Closed,
++            });
+         }
+         drop(state);
+-        for waker in wakers {
+-            waker.wake();
++        for grant in grants {
++            grant.deliver(self);
+         }
+         removed
+     }
+@@ -504,14 +514,22 @@ impl<'a, T> Future for Acquire<'a, T> {
+         let slots = self.slots;
+         let popped = match &self.waiting {
+             None => {
++                // Most likely this task has to queue, too. Allocate its
++                // signal before locking to keep the critical section short.
++                let mut signal = slots
++                    .has_waiters()
++                    .then(|| Signal::new(Waiter::Waiting(cx.waker().clone())));
+                 let mut state = slots.lock();
+                 if state.closed {
+                     return Poll::Ready(Err(Closed));
+                 }
+                 if state.held >= state.max_size || !state.waiters.is_empty() {
+-                    let waiting = state.waiters.push_back(cx.waker().clone());
++                    let signal = signal
++                        .take()
++                        .unwrap_or_else(|| Signal::new(Waiter::Waiting(cx.waker().clone())));
++                    let key = state.waiters.push_back(signal.clone());
+                     drop(state);
+-                    self.waiting = Some(waiting);
++                    self.waiting = Some((key, signal));
+                     return Poll::Pending;
+                 }
+                 state.held += 1;
+@@ -550,27 +568,65 @@ impl<T> Drop for Acquire<'_, T> {
+         // A resolved waiter stays resolved. Only a waiter which still
+         // waits needs the shared state to leave the queue.
+         let mut waiter = signal.lock();
+-        let outcome = if let Waiter::Waiting(_) = &*waiter {
++        if let Waiter::Waiting(_) = &*waiter {
+             drop(waiter);
+             let mut state = self.slots.lock();
+-            // It might have been resolved in the meantime.
+-            let outcome = std::mem::replace(&mut *signal.lock(), Waiter::Free);
+-            if let Waiter::Waiting(_) = outcome {
++            if state.waiters.is_queued(key, &signal) {
+                 state.waiters.cancel(key);
++                drop(state);
++                *signal.lock() = Waiter::Free;
+                 return;
+             }
+-            outcome
+-        } else {
+-            let outcome = std::mem::replace(&mut *waiter, Waiter::Free);
+-            drop(waiter);
+-            outcome
+-        };
+-        // A slot which was granted but never picked up goes to the next
+-        // waiter or back into the pool.
++            drop(state);
++            // It was taken out of the queue. The grant is either here
++            // already or on its way: then the releaser passes it on.
++            waiter = signal.lock();
++            if let Waiter::Waiting(_) = &*waiter {
++                *waiter = Waiter::Abandoned;
++                return;
++            }
++        }
++        let outcome = std::mem::replace(&mut *waiter, Waiter::Free);
++        drop(waiter);
++        Grant::pass_on(self.slots, outcome);
++    }
++}
++
++/// Outcome for a waiter which was taken out of the queue, on its way to
++/// the waiter's [`Signal`]. Delivered after unlocking the shared state:
++/// the signal's cache line is usually owned by another CPU core and a
++/// cache miss inside the critical section would hold up everybody else.
++#[must_use]
++struct Grant<T> {
++    signal: Arc<Signal<T>>,
++    outcome: Waiter<T>,
++}
++
++impl<T> Grant<T> {
++    fn deliver(self, slots: &Slots<T>) {
++        let mut waiter = self.signal.lock();
++        match std::mem::replace(&mut *waiter, self.outcome) {
++            Waiter::Waiting(waker) => {
++                drop(waiter);
++                waker.wake();
++            }
++            Waiter::Abandoned => {
++                // The waiter gave up in the meantime.
++                let outcome = std::mem::replace(&mut *waiter, Waiter::Free);
++                drop(waiter);
++                Self::pass_on(slots, outcome);
++            }
++            _ => unreachable!("waiter resolved twice"),
++        }
++    }
++
++    /// Hands a slot which was granted but never picked up to the next
++    /// waiter or back into the pool.
++    fn pass_on(slots: &Slots<T>, outcome: Waiter<T>) {
+         match outcome {
+-            Waiter::Granted(Some(obj), ready) => drop(self.slots.release_to(obj, ready)),
++            Waiter::Granted(Some(obj), ready) => drop(slots.release_to(obj, ready)),
+             Waiter::Granted(None, _) => drop(Permit {
+-                slots: self.slots,
++                slots,
+                 occupied: false,
+                 ready: false,
+             }),
+@@ -697,10 +753,10 @@ impl<T> Drop for Permit<'_, T> {
+         } else {
+             state.creating -= 1;
+         }
+-        let waker = state.hand_back();
++        let grant = state.hand_back();
+         drop(state);
+-        if let Some(waker) = waker {
+-            waker.wake();
++        if let Some(grant) = grant {
++            grant.deliver(self.slots);
+         }
+     }
+ }
+@@ -722,7 +778,8 @@ const NIL: Key = Key::MAX;
+ /// The outcome of a waiter is stored in a [`Signal`] which is shared with
+ /// the [`Acquire`] future. A node is freed as soon as its waiter leaves
+ /// the queue, so a woken waiter picks up its slot without locking the
+-/// shared state.
++/// shared state. The signal itself isn't touched while the shared state
++/// is locked, see [`Grant`].
+ #[derive(Debug)]
+ struct Waiters<T> {
+     nodes: Vec<Node<T>>,
+@@ -739,13 +796,13 @@ struct Waiters<T> {
+ struct Node<T> {
+     prev: Key,
+     next: Key,
+-    /// Signal of the queued waiter. Free nodes keep the signal of their
+-    /// last waiter so it can be reused once that waiter has let go of it.
+-    signal: Arc<Signal<T>>,
++    /// Signal of the queued waiter, `None` for free nodes
++    signal: Option<Arc<Signal<T>>>,
+ }
+ 
+ /// Outcome of a waiter, shared between the queue and the [`Acquire`]
+-/// future. Lock order: the shared state of [`Slots`] before a signal.
++/// future. Never locked while the shared state of [`Slots`] is locked,
++/// except by tests.
+ #[derive(Debug)]
+ struct Signal<T>(Mutex<Waiter<T>>);
+ 
+@@ -773,6 +830,9 @@ enum Waiter<T> {
+     Granted(Option<T>, bool),
+     /// The [`Slots`] were closed.
+     Closed,
++    /// The waiter gave up after it was taken out of the queue but before
++    /// its outcome arrived. Whoever delivers it passes the slot on.
++    Abandoned,
+ }
+ 
+ impl<T> Waiters<T> {
+@@ -792,35 +852,26 @@ impl<T> Waiters<T> {
+         self.head == NIL
+     }
+ 
+-    /// Appends a waiter to the queue and returns its key and signal.
+-    fn push_back(&mut self, waker: Waker) -> (Key, Arc<Signal<T>>) {
++    /// Appends a waiter to the queue and returns its key.
++    fn push_back(&mut self, signal: Arc<Signal<T>>) -> Key {
++        let node = Node {
++            prev: self.tail,
++            next: NIL,
++            signal: Some(signal),
++        };
+         let key = if self.free == NIL {
+             let key = Key::try_from(self.nodes.len())
+                 .ok()
+                 .filter(|key| *key != NIL)
+                 .expect("too many waiting tasks");
+-            self.nodes.push(Node {
+-                prev: NIL,
+-                next: NIL,
+-                signal: Signal::new(Waiter::Waiting(waker)),
+-            });
++            self.nodes.push(node);
+             key
+         } else {
+             let key = self.free;
+-            let node = &mut self.nodes[key as usize];
+-            self.free = node.next;
+-            match Arc::get_mut(&mut node.signal) {
+-                Some(signal) => {
+-                    *signal.0.get_mut().unwrap_or_else(PoisonError::into_inner) =
+-                        Waiter::Waiting(waker);
+-                }
+-                // The previous waiter still holds on to it.
+-                None => node.signal = Signal::new(Waiter::Waiting(waker)),
+-            }
++            self.free = self.nodes[key as usize].next;
++            self.nodes[key as usize] = node;
+             key
+         };
+-        self.nodes[key as usize].prev = self.tail;
+-        self.nodes[key as usize].next = NIL;
+         if self.tail == NIL {
+             self.head = key;
+         } else {
+@@ -828,7 +879,16 @@ impl<T> Waiters<T> {
+         }
+         self.tail = key;
+         self.len += 1;
+-        (key, self.nodes[key as usize].signal.clone())
++        key
++    }
++
++    /// Whether the waiter with this key and signal is still queued. The key
++    /// might have been reused by another waiter already.
++    fn is_queued(&self, key: Key, signal: &Arc<Signal<T>>) -> bool {
++        self.nodes[key as usize]
++            .signal
++            .as_ref()
++            .is_some_and(|queued| Arc::ptr_eq(queued, signal))
+     }
+ 
+     fn unlink(&mut self, key: Key) {
+@@ -851,31 +911,23 @@ impl<T> Waiters<T> {
+         self.free = key;
+     }
+ 
+-    /// Takes the first waiter out of the queue. It must be resolved via
+-    /// [`Waiters::resolve`] right away.
+-    fn pop_front(&mut self) -> Option<Key> {
++    /// Takes the first waiter out of the queue, frees its node and returns
++    /// its signal. A [`Grant`] must be delivered to it.
++    fn pop_front(&mut self) -> Option<Arc<Signal<T>>> {
+         let key = self.head;
+         if key == NIL {
+             return None;
+         }
+         self.unlink(key);
+-        Some(key)
+-    }
+-
+-    /// Stores the outcome for a waiter which was taken out of the queue,
+-    /// frees its node and returns its waker.
+-    fn resolve(&mut self, key: Key, outcome: Waiter<T>) -> Waker {
+-        let waiter = std::mem::replace(&mut *self.nodes[key as usize].signal.lock(), outcome);
++        let signal = self.nodes[key as usize].signal.take();
+         self.free(key);
+-        match waiter {
+-            Waiter::Waiting(waker) => waker,
+-            _ => unreachable!("waiter resolved twice"),
+-        }
++        signal
+     }
+ 
+     /// Removes a waiter which gave up while queued.
+     fn cancel(&mut self, key: Key) {
+         self.unlink(key);
++        self.nodes[key as usize].signal = None;
+         self.free(key);
+     }
+ }
+@@ -1226,6 +1278,56 @@ mod tests {
+ 
+     // A waiter which is cancelled after the object was handed to it
+     // passes it on to the next one in line (or back into the pool).
++    // A waiter gives up after a releaser took it out of the queue but
++    // before the grant arrived. The releaser passes the slot on.
++    #[test]
++    fn cancel_while_grant_is_on_its_way() {
++        let slots = Slots::new(1);
++        let obj = lease(&slots, 1);
++        let mut first = slots.acquire(FIFO);
++        let mut second = slots.acquire(FIFO);
++        assert!(poll_once(Pin::new(&mut first)).is_none());
++        assert!(poll_once(Pin::new(&mut second)).is_none());
++        // The first half of `release`: the first waiter leaves the queue.
++        let signal = slots.lock().waiters.pop_front().unwrap();
++        drop(first);
++        assert!(matches!(*signal.lock(), Waiter::Abandoned));
++        // The second half: the grant arrives too late.
++        Grant {
++            signal,
++            outcome: Waiter::Granted(Some(obj), false),
++        }
++        .deliver(&slots);
++        let (permit, obj) = poll_once(Pin::new(&mut second)).unwrap().unwrap();
++        assert_eq!(obj, Some(1));
++        permit.lease();
++        assert_eq!(slots.release(1), None);
++        drop(second);
++        assert_eq!(idle(&slots), 1);
++        assert_eq!(available(&slots), 1);
++    }
++
++    // Same with an empty slot and nobody else waiting.
++    #[test]
++    fn cancel_while_empty_grant_is_on_its_way() {
++        let slots = Slots::<u32>::new(1);
++        let _ = lease(&slots, 1);
++        let mut waiter = slots.acquire(FIFO);
++        assert!(poll_once(Pin::new(&mut waiter)).is_none());
++        // The first half of `remove`: the empty slot is granted.
++        let grant = {
++            let mut state = slots.lock();
++            state.size -= 1;
++            state.hand_back().unwrap()
++        };
++        drop(waiter);
++        assert!(matches!(*grant.signal.lock(), Waiter::Abandoned));
++        grant.deliver(&slots);
++        assert_eq!(available(&slots), 1);
++        assert_eq!(creating(&slots), 0);
++        assert_eq!(slots.status().size, 0);
++    }
++
+     #[test]
+     fn cancel_after_grant() {
+         let slots = Slots::new(1);
+@@ -1728,11 +1830,7 @@ mod tests {
+             assert_eq!((state.held as usize), 0, "seed {seed}");
+             assert!(state.waiters.is_empty(), "seed {seed}");
+             assert!(
+-                state
+-                    .waiters
+-                    .nodes
+-                    .iter()
+-                    .all(|n| matches!(*n.signal.lock(), Waiter::Free)),
++                state.waiters.nodes.iter().all(|n| n.signal.is_none()),
+                 "seed {seed}"
+             );
+             assert_eq!(state.idle_len(), (state.size as usize), "seed {seed}");
+@@ -1762,7 +1860,9 @@ mod tests {
+                     Waiter::Waiting(_) => None,
+                     Waiter::Granted(obj, _) => Some(Some(obj.is_some())),
+                     Waiter::Closed => Some(None),
+-                    Waiter::Free => panic!("waiting with free signal ({ctx})"),
++                    Waiter::Free | Waiter::Abandoned => {
++                        panic!("waiting Acquire with a stale signal ({ctx})")
++                    }
+                 };
+                 (*arrival, outcome)
+             })

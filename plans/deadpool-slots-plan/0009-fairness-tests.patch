@@ -1,0 +1,230 @@
+diff --git a/crates/deadpool/src/managed/slots.rs b/crates/deadpool/src/managed/slots.rs
+index 8e56b06..14e97cd 100644
+--- a/crates/deadpool/src/managed/slots.rs
++++ b/crates/deadpool/src/managed/slots.rs
+@@ -1494,14 +1494,18 @@ mod tests {
+         for seed in 1..=2000u64 {
+             let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+             let slots = Slots::<u32>::new(rng.next(5));
+-            let mut waiting: Vec<Acquire<'_, u32>> = Vec::new();
++            // Waiting tasks with their position in the order of arrival
++            let mut waiting: Vec<(u64, Acquire<'_, u32>)> = Vec::new();
++            let mut arrivals = 0;
+             let mut held: Vec<(Permit<'_, u32>, Held)> = Vec::new();
+             let mut leased: Vec<u32> = Vec::new();
+             let mut next_id = 0;
+             for step in 0..200 {
+                 match rng.next(16) {
+                     0 | 1 => {
++                        let queued = !slots.lock().waiters.is_empty();
+                         if let Ok((permit, obj)) = slots.try_acquire(FIFO) {
++                            assert!(!queued, "try_acquire overtook a waiter");
+                             held.push((permit, Held::new(obj)));
+                         }
+                     }
+@@ -1547,22 +1551,29 @@ mod tests {
+                     }
+                     // Wait for a slot
+                     9 | 10 => {
++                        let queued = !slots.lock().waiters.is_empty();
+                         let mut acquire = slots.acquire(FIFO);
+                         match poll_once(Pin::new(&mut acquire)) {
+                             Some(acquired) => {
++                                assert!(!queued, "acquire overtook a waiter");
+                                 let (permit, obj) = acquired.unwrap();
+                                 held.push((permit, Held::new(obj)));
+                             }
+-                            None => waiting.push(acquire),
++                            None => {
++                                arrivals += 1;
++                                waiting.push((arrivals, acquire));
++                            }
+                         }
+                     }
+                     // Give up waiting
+                     11 if !waiting.is_empty() => {
+-                        drop(waiting.swap_remove(rng.next(waiting.len())));
++                        drop(waiting.swap_remove(rng.next(waiting.len())).1);
+                     }
+                     // Ahead-of-time creation
+                     12 => {
++                        let queued = !slots.lock().waiters.is_empty();
+                         if let Some(permit) = slots.try_reserve() {
++                            assert!(!queued, "try_reserve overtook a waiter");
+                             let state = slots.lock();
+                             // Ahead-of-time creation never overshoots.
+                             assert!(
+@@ -1575,7 +1586,9 @@ mod tests {
+                     }
+                     // Ahead-of-time recycling
+                     13 => {
++                        let queued = !slots.lock().waiters.is_empty();
+                         if let Some((permit, obj)) = slots.try_take_stale() {
++                            assert!(!queued, "try_take_stale overtook a waiter");
+                             held.push((permit, Held::Occupied(obj)));
+                         }
+                     }
+@@ -1595,7 +1608,7 @@ mod tests {
+                         if rng.next(3) == 0 {
+                             continue;
+                         }
+-                        if let Some(acquired) = poll_once(Pin::new(&mut waiting[i])) {
++                        if let Some(acquired) = poll_once(Pin::new(&mut waiting[i].1)) {
+                             drop(waiting.swap_remove(i));
+                             let (permit, obj) = acquired.unwrap();
+                             held.push((permit, Held::new(obj)));
+@@ -1633,7 +1646,7 @@ mod tests {
+ 
+     fn check(
+         slots: &Slots<u32>,
+-        waiting: &[Acquire<'_, u32>],
++        waiting: &[(u64, Acquire<'_, u32>)],
+         held: &[(Permit<'_, u32>, Held)],
+         leased: &[u32],
+         ctx: &str,
+@@ -1656,6 +1669,24 @@ mod tests {
+             .filter(|n| matches!(n.waiter, Waiter::Waiting(_)))
+             .count();
+         assert_eq!(queued + granted.len(), waiting.len(), "waiters ({ctx})");
++        // Fairness: slots are granted in the order of arrival. Sorted by
++        // arrival, granted waiters may only be followed by granted ones
++        // until the first one which still waits.
++        let mut by_arrival: Vec<_> = waiting
++            .iter()
++            .map(|(arrival, acquire)| {
++                let key = acquire.key.expect("waiting without key") as usize;
++                let waits = matches!(state.waiters.nodes[key].waiter, Waiter::Waiting(_));
++                (*arrival, waits)
++            })
++            .collect();
++        by_arrival.sort_unstable();
++        if let Some(first_waiting) = by_arrival.iter().position(|(_, waits)| *waits) {
++            assert!(
++                by_arrival[first_waiting..].iter().all(|(_, waits)| *waits),
++                "a later waiter was served first ({ctx})"
++            );
++        }
+         assert_eq!(queued == 0, state.waiters.is_empty(), "queue ({ctx})");
+         assert_eq!(state.waiters.len as usize, queued, "queue length ({ctx})");
+         assert_eq!(
+diff --git a/crates/deadpool/tests/managed_fairness.rs b/crates/deadpool/tests/managed_fairness.rs
+new file mode 100644
+index 0000000..8601de0
+--- /dev/null
++++ b/crates/deadpool/tests/managed_fairness.rs
+@@ -0,0 +1,115 @@
++#![cfg(feature = "managed")]
++
++use std::{
++    convert::Infallible,
++    sync::{Arc, Mutex},
++    time::Duration,
++};
++
++use deadpool::managed::{self, Metrics, Object, PoolError, RecycleResult, Timeouts};
++
++type Pool = managed::Pool<Manager, Object<Manager>>;
++
++struct Manager {}
++
++impl managed::Manager for Manager {
++    type Type = ();
++    type Error = Infallible;
++
++    async fn create(&self) -> Result<(), Infallible> {
++        Ok(())
++    }
++
++    async fn recycle(&self, _conn: &mut (), _: &Metrics) -> RecycleResult<Infallible> {
++        Ok(())
++    }
++}
++
++const WAITERS: usize = 20;
++
++/// Spawns `WAITERS` tasks which wait for an object, one after the other.
++/// Each task records its number once it got an object and returns it after
++/// yielding once. Returns the handles and the recorded order.
++async fn spawn_waiters(
++    pool: &Pool,
++    skip: impl Fn(usize) -> bool,
++) -> (Vec<tokio::task::JoinHandle<()>>, Arc<Mutex<Vec<usize>>>) {
++    let order = Arc::new(Mutex::new(Vec::new()));
++    let mut handles = Vec::new();
++    for i in 0..WAITERS {
++        let (task_pool, order) = (pool.clone(), order.clone());
++        let cancel = skip(i);
++        handles.push(tokio::spawn(async move {
++            if cancel {
++                // Gives up while still queued
++                let timeouts = Timeouts::wait_millis(1);
++                assert!(matches!(
++                    task_pool.timeout_get(&timeouts).await,
++                    Err(PoolError::Timeout(_))
++                ));
++                return;
++            }
++            let obj = task_pool.get().await.unwrap();
++            order.lock().unwrap().push(i);
++            tokio::task::yield_now().await;
++            drop(obj);
++        }));
++        // Make sure the task is queued before the next one is spawned.
++        tokio::task::yield_now().await;
++        assert_eq!(pool.status().waiting, handles.len());
++    }
++    (handles, order)
++}
++
++// Waiters are served in the order of their arrival.
++#[tokio::test(flavor = "current_thread")]
++async fn fifo() {
++    let pool = Pool::builder(Manager {}).max_size(1).build().unwrap();
++    let held = pool.get().await.unwrap();
++    let (handles, order) = spawn_waiters(&pool, |_| false).await;
++    drop(held);
++    for handle in handles {
++        handle.await.unwrap();
++    }
++    assert_eq!(*order.lock().unwrap(), (0..WAITERS).collect::<Vec<_>>());
++}
++
++// Waiters which give up don't disturb the order of the others.
++#[tokio::test(flavor = "current_thread")]
++async fn fifo_with_cancellations() {
++    let pool = Pool::builder(Manager {})
++        .max_size(1)
++        .runtime(deadpool::Runtime::Tokio1)
++        .build()
++        .unwrap();
++    let held = pool.get().await.unwrap();
++    let (handles, order) = spawn_waiters(&pool, |i| i % 3 == 1).await;
++    // Let the cancelling waiters time out
++    tokio::time::sleep(Duration::from_millis(20)).await;
++    drop(held);
++    for handle in handles {
++        handle.await.unwrap();
++    }
++    let expected: Vec<_> = (0..WAITERS).filter(|i| i % 3 != 1).collect();
++    assert_eq!(*order.lock().unwrap(), expected);
++}
++
++// A newcomer doesn't get an object while others are waiting, even if it
++// arrives exactly when an object is returned.
++#[tokio::test(flavor = "current_thread")]
++async fn no_overtaking() {
++    let pool = Pool::builder(Manager {}).max_size(1).build().unwrap();
++    let held = pool.get().await.unwrap();
++    let (handles, order) = spawn_waiters(&pool, |_| false).await;
++    drop(held);
++    // The object went to the first waiter, which didn't run, yet.
++    let non_blocking = Timeouts::wait_millis(0);
++    assert!(matches!(
++        pool.timeout_get(&non_blocking).await,
++        Err(PoolError::Timeout(_))
++    ));
++    for handle in handles {
++        handle.await.unwrap();
++    }
++    assert_eq!(*order.lock().unwrap(), (0..WAITERS).collect::<Vec<_>>());
++}

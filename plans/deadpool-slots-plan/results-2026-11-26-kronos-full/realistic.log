@@ -1,0 +1,21 @@
+00:11:55 deadpool-0.13 round 0 17.02
+00:15:57 deadpool-next round 0 1.57
+00:19:58 deadpool-nextboxed round 0 1.27
+00:24:00 deadpool-protoboxed round 0 1.27
+00:28:02 deadpool-aotstatus round 0 1.51
+00:32:03 deadpool-aotsighint round 0 1.48
+00:36:05 deadpool-aotqueued round 0 1.35
+00:40:07 deadpool-aotdeliver round 0 1.23
+00:44:09 bb8-0.9 round 0 1.67
+00:48:10 mobc-0.9 round 0 1.53
+00:52:12 mobc-0.9 round 1 2.01
+00:56:13 bb8-0.9 round 1 1.68
+01:00:15 deadpool-aotdeliver round 1 1.24
+01:04:16 deadpool-aotqueued round 1 1.32
+01:08:18 deadpool-aotsighint round 1 1.57
+01:12:20 deadpool-aotstatus round 1 1.47
+01:16:21 deadpool-protoboxed round 1 1.86
+01:20:23 deadpool-nextboxed round 1 1.70
+01:24:25 deadpool-next round 1 1.33
+01:28:27 deadpool-0.13 round 1 1.11
+Thu Nov 26 01:32:28 AM UTC 2026

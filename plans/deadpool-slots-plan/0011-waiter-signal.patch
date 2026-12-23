@@ -1,0 +1,340 @@
+diff --git a/crates/deadpool/src/managed/slots.rs b/crates/deadpool/src/managed/slots.rs
+index 969c184..717f983 100644
+--- a/crates/deadpool/src/managed/slots.rs
++++ b/crates/deadpool/src/managed/slots.rs
+@@ -47,7 +47,7 @@ use std::{
+     collections::VecDeque,
+     future::Future,
+     pin::Pin,
+-    sync::{Mutex, MutexGuard},
++    sync::{Arc, Mutex, MutexGuard, PoisonError},
+     task::{Context, Poll, Waker},
+ };
+ 
+@@ -203,7 +203,7 @@ impl<T> Slots<T> {
+         Acquire {
+             slots: self,
+             queue_mode,
+-            key: None,
++            waiting: None,
+         }
+     }
+ 
+@@ -441,8 +441,9 @@ impl<T> Slots<T> {
+ pub(crate) struct Acquire<'a, T> {
+     slots: &'a Slots<T>,
+     queue_mode: QueueMode,
+-    /// Key of the waiter while queued
+-    key: Option<Key>,
++    /// Key and signal of the waiter while queued or granted but not
++    /// picked up, yet
++    waiting: Option<(Key, Arc<Signal<T>>)>,
+ }
+ 
+ impl<'a, T> Future for Acquire<'a, T> {
+@@ -450,49 +451,72 @@ impl<'a, T> Future for Acquire<'a, T> {
+ 
+     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+         let slots = self.slots;
+-        let mut state = slots.lock();
+-        let popped = match self.key {
++        let popped = match &self.waiting {
+             None => {
++                let mut state = slots.lock();
+                 if state.closed {
+                     return Poll::Ready(Err(Closed));
+                 }
+                 if state.held >= state.max_size || !state.waiters.is_empty() {
+-                    self.key = Some(state.waiters.push_back(cx.waker().clone()));
++                    let waiting = state.waiters.push_back(cx.waker().clone());
++                    drop(state);
++                    self.waiting = Some(waiting);
+                     return Poll::Pending;
+                 }
+                 state.held += 1;
+                 state.creating += 1;
+                 state.pop(self.queue_mode)
+             }
+-            Some(key) => {
+-                if let Waiter::Waiting(waker) = state.waiters.get_mut(key) {
++            // Only the signal of this waiter is locked: picking up a grant
++            // doesn't touch the shared state.
++            Some((_, signal)) => {
++                let mut waiter = signal.lock();
++                if let Waiter::Waiting(waker) = &mut *waiter {
+                     if !waker.will_wake(cx.waker()) {
+                         waker.clone_from(cx.waker());
+                     }
+                     return Poll::Pending;
+                 }
+-                self.key = None;
+-                match state.waiters.remove(key) {
++                let outcome = std::mem::replace(&mut *waiter, Waiter::Free);
++                drop(waiter);
++                self.waiting = None;
++                match outcome {
+                     Waiter::Granted(Some(obj), ready) => Some((obj, ready)),
+-                    Waiter::Granted(None, _) => state.pop(self.queue_mode),
++                    Waiter::Granted(None, _) => slots.lock().pop(self.queue_mode),
+                     _ => return Poll::Ready(Err(Closed)),
+                 }
+             }
+         };
+-        drop(state);
+         Poll::Ready(Ok(Permit::new(slots, popped)))
+     }
+ }
+ 
+ impl<T> Drop for Acquire<'_, T> {
+     fn drop(&mut self) {
+-        let Some(key) = self.key.take() else {
++        let Some((key, signal)) = self.waiting.take() else {
+             return;
+         };
+-        let waiter = self.slots.lock().waiters.remove(key);
++        // A resolved waiter stays resolved. Only a waiter which still
++        // waits needs the shared state to leave the queue.
++        let mut waiter = signal.lock();
++        let outcome = if let Waiter::Waiting(_) = &*waiter {
++            drop(waiter);
++            let mut state = self.slots.lock();
++            // It might have been resolved in the meantime.
++            let outcome = std::mem::replace(&mut *signal.lock(), Waiter::Free);
++            if let Waiter::Waiting(_) = outcome {
++                state.waiters.cancel(key);
++                return;
++            }
++            outcome
++        } else {
++            let outcome = std::mem::replace(&mut *waiter, Waiter::Free);
++            drop(waiter);
++            outcome
++        };
+         // A slot which was granted but never picked up goes to the next
+         // waiter or back into the pool.
+-        match waiter {
++        match outcome {
+             Waiter::Granted(Some(obj), ready) => drop(self.slots.release_to(obj, ready)),
+             Waiter::Granted(None, _) => drop(Permit {
+                 slots: self.slots,
+@@ -643,6 +667,11 @@ const NIL: Key = Key::MAX;
+ /// and removing an arbitrary waiter (cancellation) are all `O(1)` and
+ /// don't allocate once the `Vec` has grown to the number of concurrent
+ /// waiters.
++///
++/// The outcome of a waiter is stored in a [`Signal`] which is shared with
++/// the [`Acquire`] future. A node is freed as soon as its waiter leaves
++/// the queue, so a woken waiter picks up its slot without locking the
++/// shared state.
+ #[derive(Debug)]
+ struct Waiters<T> {
+     nodes: Vec<Node<T>>,
+@@ -659,12 +688,31 @@ struct Waiters<T> {
+ struct Node<T> {
+     prev: Key,
+     next: Key,
+-    waiter: Waiter<T>,
++    /// Signal of the queued waiter. Free nodes keep the signal of their
++    /// last waiter so it can be reused once that waiter has let go of it.
++    signal: Arc<Signal<T>>,
++}
++
++/// Outcome of a waiter, shared between the queue and the [`Acquire`]
++/// future. Lock order: the shared state of [`Slots`] before a signal.
++#[derive(Debug)]
++struct Signal<T>(Mutex<Waiter<T>>);
++
++impl<T> Signal<T> {
++    fn new(waiter: Waiter<T>) -> Arc<Self> {
++        Arc::new(Self(Mutex::new(waiter)))
++    }
++
++    fn lock(&self) -> MutexGuard<'_, Waiter<T>> {
++        // Nothing panics while a signal is locked. Even if it did, the
++        // `Waiter` would still be valid.
++        self.0.lock().unwrap_or_else(PoisonError::into_inner)
++    }
+ }
+ 
+ #[derive(Debug)]
+ enum Waiter<T> {
+-    /// Unused node
++    /// Nobody waits: the outcome was picked up or the waiter gave up.
+     Free,
+     /// Queued. The waker is woken once the waiter is resolved.
+     Waiting(Waker),
+@@ -693,30 +741,35 @@ impl<T> Waiters<T> {
+         self.head == NIL
+     }
+ 
+-    fn get_mut(&mut self, key: Key) -> &mut Waiter<T> {
+-        &mut self.nodes[key as usize].waiter
+-    }
+-
+-    /// Appends a waiter to the queue and returns its key.
+-    fn push_back(&mut self, waker: Waker) -> Key {
+-        let node = Node {
+-            prev: self.tail,
+-            next: NIL,
+-            waiter: Waiter::Waiting(waker),
+-        };
++    /// Appends a waiter to the queue and returns its key and signal.
++    fn push_back(&mut self, waker: Waker) -> (Key, Arc<Signal<T>>) {
+         let key = if self.free == NIL {
+             let key = Key::try_from(self.nodes.len())
+                 .ok()
+                 .filter(|key| *key != NIL)
+                 .expect("too many waiting tasks");
+-            self.nodes.push(node);
++            self.nodes.push(Node {
++                prev: NIL,
++                next: NIL,
++                signal: Signal::new(Waiter::Waiting(waker)),
++            });
+             key
+         } else {
+             let key = self.free;
+-            self.free = self.nodes[key as usize].next;
+-            self.nodes[key as usize] = node;
++            let node = &mut self.nodes[key as usize];
++            self.free = node.next;
++            match Arc::get_mut(&mut node.signal) {
++                Some(signal) => {
++                    *signal.0.get_mut().unwrap_or_else(PoisonError::into_inner) =
++                        Waiter::Waiting(waker);
++                }
++                // The previous waiter still holds on to it.
++                None => node.signal = Signal::new(Waiter::Waiting(waker)),
++            }
+             key
+         };
++        self.nodes[key as usize].prev = self.tail;
++        self.nodes[key as usize].next = NIL;
+         if self.tail == NIL {
+             self.head = key;
+         } else {
+@@ -724,7 +777,7 @@ impl<T> Waiters<T> {
+         }
+         self.tail = key;
+         self.len += 1;
+-        key
++        (key, self.nodes[key as usize].signal.clone())
+     }
+ 
+     fn unlink(&mut self, key: Key) {
+@@ -742,6 +795,11 @@ impl<T> Waiters<T> {
+         self.len -= 1;
+     }
+ 
++    fn free(&mut self, key: Key) {
++        self.nodes[key as usize].next = self.free;
++        self.free = key;
++    }
++
+     /// Takes the first waiter out of the queue. It must be resolved via
+     /// [`Waiters::resolve`] right away.
+     fn pop_front(&mut self) -> Option<Key> {
+@@ -753,24 +811,21 @@ impl<T> Waiters<T> {
+         Some(key)
+     }
+ 
+-    /// Stores the outcome for a waiter which was taken out of the queue
+-    /// and returns its waker.
++    /// Stores the outcome for a waiter which was taken out of the queue,
++    /// frees its node and returns its waker.
+     fn resolve(&mut self, key: Key, outcome: Waiter<T>) -> Waker {
+-        match std::mem::replace(&mut self.nodes[key as usize].waiter, outcome) {
++        let waiter = std::mem::replace(&mut *self.nodes[key as usize].signal.lock(), outcome);
++        self.free(key);
++        match waiter {
+             Waiter::Waiting(waker) => waker,
+             _ => unreachable!("waiter resolved twice"),
+         }
+     }
+ 
+-    /// Removes a waiter no matter its state and returns that state.
+-    fn remove(&mut self, key: Key) -> Waiter<T> {
+-        if matches!(self.nodes[key as usize].waiter, Waiter::Waiting(_)) {
+-            self.unlink(key);
+-        }
+-        let waiter = std::mem::replace(&mut self.nodes[key as usize].waiter, Waiter::Free);
+-        self.nodes[key as usize].next = self.free;
+-        self.free = key;
+-        waiter
++    /// Removes a waiter which gave up while queued.
++    fn cancel(&mut self, key: Key) {
++        self.unlink(key);
++        self.free(key);
+     }
+ }
+ 
+@@ -1626,7 +1681,7 @@ mod tests {
+                     .waiters
+                     .nodes
+                     .iter()
+-                    .all(|n| matches!(n.waiter, Waiter::Free)),
++                    .all(|n| matches!(*n.signal.lock(), Waiter::Free)),
+                 "seed {seed}"
+             );
+             assert_eq!(state.idle_len(), (state.size as usize), "seed {seed}");
+@@ -1646,33 +1701,32 @@ mod tests {
+         ctx: &str,
+     ) {
+         let state = slots.lock();
+-        // Waiters which were granted a slot but didn't pick it up, yet
+-        let granted: Vec<_> = state
+-            .waiters
+-            .nodes
++        // The outcome of every waiting `Acquire`. Resolved waiters left
++        // the queue, so this is the only place to find them.
++        let outcomes: Vec<_> = waiting
+             .iter()
+-            .filter_map(|n| match &n.waiter {
+-                Waiter::Granted(obj, _) => Some(obj),
+-                _ => None,
++            .map(|(arrival, acquire)| {
++                let (_, signal) = acquire.waiting.as_ref().expect("waiting without signal");
++                let outcome = match &*signal.lock() {
++                    Waiter::Waiting(_) => None,
++                    Waiter::Granted(obj, _) => Some(Some(obj.is_some())),
++                    Waiter::Closed => Some(None),
++                    Waiter::Free => panic!("waiting with free signal ({ctx})"),
++                };
++                (*arrival, outcome)
+             })
+             .collect();
+-        let queued = state
+-            .waiters
+-            .nodes
+-            .iter()
+-            .filter(|n| matches!(n.waiter, Waiter::Waiting(_)))
+-            .count();
++        // Waiters which were granted a slot but didn't pick it up, yet,
++        // and whether an object came with it
++        let granted: Vec<bool> = outcomes.iter().filter_map(|(_, o)| (*o)?).collect();
++        let queued = outcomes.iter().filter(|(_, o)| o.is_none()).count();
+         assert_eq!(queued + granted.len(), waiting.len(), "waiters ({ctx})");
+         // Fairness: slots are granted in the order of arrival. Sorted by
+         // arrival, granted waiters may only be followed by granted ones
+         // until the first one which still waits.
+-        let mut by_arrival: Vec<_> = waiting
++        let mut by_arrival: Vec<_> = outcomes
+             .iter()
+-            .map(|(arrival, acquire)| {
+-                let key = acquire.key.expect("waiting without key") as usize;
+-                let waits = matches!(state.waiters.nodes[key].waiter, Waiter::Waiting(_));
+-                (*arrival, waits)
+-            })
++            .map(|(arrival, o)| (*arrival, o.is_none()))
+             .collect();
+         by_arrival.sort_unstable();
+         if let Some(first_waiting) = by_arrival.iter().position(|(_, waits)| *waits) {
+@@ -1694,7 +1748,7 @@ mod tests {
+             "waiting with available slots ({ctx})"
+         );
+         // Objects which were handed over to a waiter but not picked up, yet
+-        let handed_over = granted.iter().filter(|obj| obj.is_some()).count();
++        let handed_over = granted.iter().filter(|with_obj| **with_obj).count();
+         let occupied = held
+             .iter()
+             .filter(|(_, h)| matches!(h, Held::Occupied(_)))
