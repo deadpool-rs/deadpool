@@ -49,7 +49,7 @@ where
 
     async fn create(&self) -> Result<Self::Type, Self::Error> {
         let r2d2_manager = self.r2d2_manager.clone();
-        SyncWrapper::new(self.runtime, move || r2d2_manager.connect()).await
+        SyncWrapper::new(self.runtime.clone(), move || r2d2_manager.connect()).await
     }
 
     async fn recycle(&self, obj: &mut Self::Type, _: &Metrics) -> RecycleResult<Self::Error> {

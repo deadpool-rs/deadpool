@@ -21,6 +21,7 @@ unmanaged = []
 rt_tokio_1 = ["deadpool-runtime/tokio_1"]
 rt_async-std_1 = ["deadpool-runtime/async-std_1"]
 rt_smol_2 = ["deadpool-runtime/smol_2"]
+rt_custom = ["deadpool-runtime/custom"]
 
 [dependencies]
 # `serde` feature

@@ -87,12 +87,12 @@ impl Config {
         let connection_properties: Arc<
             dyn Fn() -> lapin::ConnectionProperties + Send + Sync + 'static,
         > = Arc::new(connection_properties);
-        let manager = match runtime {
+        let manager = match &runtime {
             #[cfg(feature = "rt_tokio_1")]
             Runtime::Tokio1 => {
                 let runtime = async_rs::Runtime::tokio_current();
                 let connection_properties = connection_properties.clone();
-                Manager::new(url, move || connection_properties(), runtime)
+                Manager::new(url, move || connection_properties(), runtime.clone())
             }
             #[cfg(feature = "rt_smol_2")]
             Runtime::Smol2 => {
@@ -121,7 +121,7 @@ impl Config {
 }
 
 /// This error is returned if there is something wrong with the lapin configuration.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+#[derive(Clone, Debug, thiserror::Error)]
 pub enum ConfigError {
     /// The selected [`Runtime`] is not supported by this crate build.
     #[error("unsupported runtime for deadpool-lapin: {0:?}")]

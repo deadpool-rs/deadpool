@@ -18,6 +18,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 default = ["rt_tokio_1"]
 rt_tokio_1 = ["deadpool/rt_tokio_1", "lapin/tokio", "async-rs/tokio"]
 rt_smol_2 = ["deadpool/rt_smol_2", "lapin/smol", "async-rs/smol"]
+rt_custom = ["deadpool/rt_custom"]
 serde = ["deadpool/serde", "dep:serde"]
 
 # Re-export of lapin features

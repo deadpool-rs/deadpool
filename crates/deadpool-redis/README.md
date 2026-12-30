@@ -12,6 +12,7 @@ manager for [`redis`](https://crates.io/crates/redis).
 | ---------------- | ------------------------------------------------------------------------ | ------------------------------------------------- | ------- |
 | `rt_tokio_1`     | Enable support for [tokio](https://crates.io/crates/tokio) crate         | `deadpool/rt_tokio_1`, `redis/tokio-comp`         | yes     |
 | `rt_smol_2`      | Enable support for [smol](https://crates.io/crates/smol) crate           | `deadpool/rt_smol_2`, `redis/smol-comp`           | no      |
+| `rt_custom`      | Enable custom runtimes implementing `deadpool_runtime::CustomRuntime`     | `deadpool/rt_custom`             | no      |
 | `serde`          | Enable support for [serde](https://crates.io/crates/serde) crate         | `deadpool/serde`, `serde/derive`                  | no      |
 | `cluster`        | Enable support for Redis Cluster                                         | `redis/cluster-async`                             | no      |
 | `sentinel`       | Enable high-level interfaces for communication with Redis sentinels      | `redis/sentinel`, `tokio/sync`                    | no      |

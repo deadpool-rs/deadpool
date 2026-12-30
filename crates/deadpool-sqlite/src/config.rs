@@ -66,7 +66,7 @@ impl Config {
     ///
     /// See [`ConfigError`] for details.
     pub fn builder(&self, runtime: Runtime) -> Result<PoolBuilder, ConfigError> {
-        let manager = Manager::from_config(self, runtime);
+        let manager = Manager::from_config(self, runtime.clone());
         Ok(Pool::builder(manager)
             .config(self.get_pool_config())
             .runtime(runtime))

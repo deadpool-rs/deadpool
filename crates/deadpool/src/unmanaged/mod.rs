@@ -161,7 +161,7 @@ impl<T> Pool<T> {
     pub fn from_config(config: &PoolConfig) -> Self {
         Self {
             inner: Arc::new(PoolInner {
-                config: *config,
+                config: config.clone(),
                 queue: Mutex::new(Vec::with_capacity(config.max_size)),
                 size: AtomicUsize::new(0),
                 size_semaphore: Semaphore::new(config.max_size),
@@ -214,7 +214,7 @@ impl<T> Pool<T> {
     /// See [`PoolError`] for details.
     pub async fn timeout_get(&self, duration: Option<Duration>) -> Result<Object<T>, PoolError> {
         let inner = self.inner.as_ref();
-        let permit = match (duration, inner.config.runtime) {
+        let permit = match (duration, &inner.config.runtime) {
             (None, _) => inner
                 .semaphore
                 .acquire()
