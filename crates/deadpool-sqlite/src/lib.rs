@@ -74,7 +74,10 @@ impl managed::Manager for Manager {
 
     async fn create(&self) -> Result<Self::Type, Self::Error> {
         let path = self.config.path.clone();
-        SyncWrapper::new(self.runtime, move || rusqlite::Connection::open(path)).await
+        SyncWrapper::new(self.runtime.clone(), move || {
+            rusqlite::Connection::open(path)
+        })
+        .await
     }
 
     async fn recycle(

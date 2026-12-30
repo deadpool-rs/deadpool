@@ -21,6 +21,7 @@ postgres = ["diesel/postgres"]
 sqlite = ["diesel/sqlite"]
 rt_tokio_1 = ["deadpool/rt_tokio_1"]
 rt_async-std_1 = ["deadpool/rt_async-std_1"]
+rt_custom = ["deadpool/rt_custom"]
 serde = ["deadpool/serde"]
 tracing = ["deadpool-sync/tracing"]
 

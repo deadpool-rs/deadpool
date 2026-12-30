@@ -12,6 +12,7 @@ manager for [`libsql`](https://crates.io/crates/libsql).
 | ---------------- | ------------------------------------------------------------------------ | -------------------------------- | ------- |
 | `rt_tokio_1`     | Enable support for [tokio](https://crates.io/crates/tokio) crate         | `deadpool/rt_tokio_1`            | yes     |
 | `rt_async-std_1` | Enable support for [async-std](https://crates.io/crates/async-std) crate | `deadpool/rt_async-std_1`        | no      |
+| `rt_custom`      | Enable custom runtimes implementing `deadpool_runtime::CustomRuntime`     | `deadpool/rt_custom`             | no      |
 | `serde`          | Enable support for [serde](https://crates.io/crates/serde) crate         | `deadpool/serde`, `serde/derive` | no      |
 
 All of the features of [libsql](https://crates.io/crates/libsql) are also re-exported.

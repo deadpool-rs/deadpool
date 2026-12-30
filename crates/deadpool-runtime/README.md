@@ -19,6 +19,7 @@ reexports by the crates using it.
 | `tokio_1`     | Enable support for [tokio](https://crates.io/crates/tokio) crate         | `tokio/time`, `tokio/rt`               | no      |
 | `async-std_1` | Enable support for [async-std](https://crates.io/crates/async-std) crate | `async-std`                            | no      |
 | `smol_2`      | Enable support for [smol](https://crates.io/crates/smol) crate           | `async-io`, `blocking`, `futures-lite` | no      |
+| `custom`      | Enable custom runtimes implementing `CustomRuntime`                      | -                                      | no      |
 
 ## License
 

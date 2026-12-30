@@ -100,7 +100,7 @@ where
         F: FnOnce() -> Result<T, E> + Send + 'static,
         E: Send + 'static,
     {
-        let result = match spawn_blocking(runtime, f).await {
+        let result = match spawn_blocking(&runtime, f).await {
             // FIXME: Panicking when the creation panics is not nice.
             // In order to handle this properly the Manager::create
             // methods needs to support a custom error enum which
@@ -128,7 +128,7 @@ where
         let arc = self.obj.clone();
         #[cfg(feature = "tracing")]
         let span = tracing::Span::current();
-        spawn_blocking(self.runtime, move || {
+        spawn_blocking(&self.runtime, move || {
             let mut guard = arc.lock().unwrap();
             let conn: &mut T = guard.as_mut().ok_or(InteractError::Cancelled)?;
             #[cfg(feature = "tracing")]
@@ -167,7 +167,7 @@ where
         let arc = self.obj.clone();
         // Drop the `rusqlite::Connection` inside a `spawn_blocking`
         // as the `drop` function of it can block.
-        spawn_blocking_background(self.runtime, move || match arc.lock() {
+        spawn_blocking_background(&self.runtime, move || match arc.lock() {
             Ok(mut guard) => drop(guard.take()),
             Err(e) => drop(e.into_inner().take()),
         })

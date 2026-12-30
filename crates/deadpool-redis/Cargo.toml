@@ -21,6 +21,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 default = ["rt_tokio_1"]
 rt_tokio_1 = ["deadpool/rt_tokio_1", "tokio-comp"]
 rt_smol_2 = ["deadpool/rt_smol_2", "smol-comp"]
+rt_custom = ["deadpool/rt_custom"]
 serde = ["deadpool/serde", "dep:serde"]
 
 # Re-export of redis features

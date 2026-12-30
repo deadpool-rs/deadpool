@@ -118,7 +118,7 @@ impl<M: Manager, W: From<Object<M>>> Pool<M, W> {
             })?
         } else {
             apply_timeout(
-                self.inner.runtime,
+                &self.inner.runtime,
                 TimeoutType::Wait,
                 timeouts.wait,
                 async {
@@ -176,7 +176,7 @@ impl<M: Manager, W: From<Object<M>>> Pool<M, W> {
         }
 
         if apply_timeout(
-            self.inner.runtime,
+            &self.inner.runtime,
             TimeoutType::Recycle,
             timeouts.recycle,
             self.inner.manager.recycle(&mut inner.obj, &inner.metrics),
@@ -210,7 +210,7 @@ impl<M: Manager, W: From<Object<M>>> Pool<M, W> {
         let mut unready_obj = UnreadyObject {
             inner: Some(ObjectInner {
                 obj: apply_timeout(
-                    self.inner.runtime,
+                    &self.inner.runtime,
                     TimeoutType::Create,
                     timeouts.create,
                     self.inner.manager.create(),
@@ -501,11 +501,11 @@ impl<M: Manager> Drop for UnreadyObject<'_, M> {
     }
 }
 
-async fn apply_timeout<O, E>(
-    runtime: Option<Runtime>,
+async fn apply_timeout<O: Send, E>(
+    runtime: &Option<Runtime>,
     timeout_type: TimeoutType,
     duration: Option<Duration>,
-    future: impl Future<Output = Result<O, impl Into<PoolError<E>>>>,
+    future: impl Future<Output = Result<O, impl Into<PoolError<E>> + Send>> + Send,
 ) -> Result<O, PoolError<E>> {
     match (runtime, duration) {
         (_, None) => future.await.map_err(Into::into),
