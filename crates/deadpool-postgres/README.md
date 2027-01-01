@@ -127,6 +127,41 @@ async fn main() {
 }
 ```
 
+## Statement caching
+
+Each client handed out by the pool wraps a `tokio_postgres::Client` together
+with its own statement cache. Calling `prepare_cached()` (or
+`prepare_typed_cached()`) on the client prepares the statement on first use
+and reuses the cached `Statement` on later calls with the same query (and
+parameter types), instead of preparing it again:
+
+```rust,no_run
+# async fn example(pool: deadpool_postgres::Pool) -> Result<(), Box<dyn std::error::Error>> {
+let client = pool.get().await?;
+let stmt = client.prepare_cached("SELECT 1 + $1").await?;
+let rows = client.query(&stmt, &[&1i32]).await?;
+# Ok(())
+# }
+```
+
+A few things to know about the cache:
+
+- It is per connection. A statement prepared through one pooled client is
+  only cached for that connection, and must not be used with another client;
+  other connections prepare their own copy when they first need it.
+- Only `prepare_cached()` / `prepare_typed_cached()` use the cache. The
+  plain `prepare()` inherited from `tokio_postgres::Client` bypasses it.
+- A transaction created from a client shares that client's cache, so
+  `prepare_cached()` on the transaction reuses statements prepared outside
+  the transaction and vice versa.
+- Entries stay cached until they are removed. Use
+  `pool.manager().statement_caches.clear()` to clear the caches of all
+  connections handed out by the pool, or
+  `pool.manager().statement_caches.remove(query, types)` to drop a single
+  statement from all of them — for example after a schema change that
+  invalidates prepared statements. The `statement_cache` field on a single
+  client has `clear()` and `remove()` methods that only affect that client.
+
 ## FAQ
 
 - **The database is unreachable. Why does the pool creation not fail?**
@@ -177,9 +212,10 @@ async fn main() {
 
 - **How can I clear the statement cache?**
 
-  You can call `pool.manager().statement_cache.clear()` to clear all
-  statement caches or `pool.manager().statement_cache.remove()` to remove
-  a single statement from all caches.
+  You can call `pool.manager().statement_caches.clear()` to clear all
+  statement caches or `pool.manager().statement_caches.remove(query, types)`
+  to remove a single statement from all caches. See
+  [Statement caching](#statement-caching) above for details.
 
   **Important:** The `ClientWrapper` also provides a `statement_cache`
   field which has `clear()` and `remove()` methods which only affect
